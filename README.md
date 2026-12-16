@@ -30,7 +30,7 @@ go install github.com/BawNer/welsip/cmd/welsip-ls@latest   # optional .wsp LSP s
 welsip init my-api                       # Interactive or scripted (--yes) project scaffold
 welsip new feature users/register        # Scaffold feature (+ domain, worker, sql)
 welsip fmt --dir examples/orders         # Format .wsp SFC files (--check for CI)
-welsip lint --dir examples/orders        # Check Clean Architecture, routes, and style
+welsip lint --dir examples/orders        # Check Clean Architecture, routes, style, and OpenAPI drift (--openapi)
 welsip doctor --dir examples/orders      # Inspect Go toolchain, LSP, config, and project health
 welsip build --dir examples/orders       # Compile .wsp files into Clean Architecture Go code
 welsip test --dir examples/orders        # Compile <test> blocks & port mocks and run go test
@@ -56,6 +56,7 @@ welsip version                           # Print version
 - [`.wsp` SFC Syntax Reference](docs/SYNTAX.md)
 - [Production Guide (Escape Hatches, Probes, Metrics, Migrations)](docs/PRODUCTION.md)
 - [Incremental Embedding & External Adapter Guide (Gin/chi, pgx/sqlc, Redis, CSRF)](docs/EMBEDDING.md)
+- [Benchmarks (vs net/http, chi, gin, go-kratos)](benchmarks/README.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Quickstart (`examples/orders`)

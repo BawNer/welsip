@@ -19,7 +19,7 @@ import (
 	"github.com/BawNer/welsip/runtime/welsiprt"
 )
 
-const version = "1.5.0"
+const version = "1.6.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -144,6 +144,7 @@ func runLint(args []string) error {
 	fs := flag.NewFlagSet("lint", flag.ContinueOnError)
 	dir := fs.String("dir", ".", "project root directory")
 	strict := fs.Bool("strict", false, "treat warnings as errors")
+	openapiSpec := fs.String("openapi", "", "path to openapi.yaml/json to verify routes against")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -151,7 +152,7 @@ func runLint(args []string) error {
 	if err != nil {
 		return err
 	}
-	issues, err := lint.LintProject(abs)
+	issues, err := lint.LintProjectWithOptions(abs, lint.Options{OpenAPI: *openapiSpec})
 	if err != nil {
 		return err
 	}

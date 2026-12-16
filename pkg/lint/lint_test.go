@@ -184,3 +184,110 @@ func TestLintStructureRules(t *testing.T) {
 		t.Fatalf("expected 0 issues when disabled, got %+v", issues2)
 	}
 }
+
+func TestLintOpenAPIDrift(t *testing.T) {
+	tmp := t.TempDir()
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{
+  "module": "oaapp",
+  "lint": {
+    "disable": ["missing-test"],
+    "openapi": "openapi.yaml",
+    "openapiIgnore": ["GET /healthz"]
+  }
+}`)
+	writeFile(t, filepath.Join(tmp, "features/guilds/get.wsp"), `
+<route method="GET" path="/api/v1/guilds/{guild_id}" />
+<contract>
+  input {
+    GuildID string @from("path.guild_id") @validate("required")
+  }
+  output {}
+</contract>
+<usecase>
+  func Execute(ctx context.Context, in Input) (Output, error) { return Output{}, nil }
+</usecase>
+`)
+	writeFile(t, filepath.Join(tmp, "features/guilds/undocumented.wsp"), `
+<route method="POST" path="/api/v1/guilds/{id}/secret" />
+<contract>
+  input {
+    ID string @from("path.id") @validate("required")
+  }
+  output {}
+</contract>
+<usecase>
+  func Execute(ctx context.Context, in Input) (Output, error) { return Output{}, nil }
+</usecase>
+`)
+	writeFile(t, filepath.Join(tmp, "openapi.yaml"), `openapi: 3.1.0
+info:
+  title: Test
+  version: 1.0.0
+paths:
+  /healthz:
+    get:
+      summary: Ignored health check
+      responses:
+        '200':
+          description: ok
+  '/api/v1/guilds/{id}': # matches {guild_id} after param normalization
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  get:
+                    type: string # nested key named 'get' inside schema must NOT be treated as HTTP method
+  /api/v1/unmigrated:
+    delete:
+      responses:
+        '204':
+          description: deleted
+`)
+
+	issues, err := LintProject(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var foundUndocErr, foundUnmigratedWarn bool
+	for _, iss := range issues {
+		if iss.Rule != "openapi-drift" {
+			t.Fatalf("unexpected non-openapi issue: %+v", iss)
+		}
+		if iss.Severity == "error" && strings.Contains(iss.Message, "/api/v1/guilds/{id}/secret") {
+			foundUndocErr = true
+		}
+		if iss.Severity == "warning" && strings.Contains(iss.Message, "/api/v1/unmigrated") {
+			foundUnmigratedWarn = true
+		}
+		if strings.Contains(iss.Message, "/healthz") {
+			t.Fatalf("ignored route /healthz should not trigger drift: %+v", iss)
+		}
+	}
+	if !foundUndocErr || !foundUnmigratedWarn {
+		t.Fatalf("expected undocumented error and unmigrated warning, got %+v", issues)
+	}
+	if len(issues) != 2 {
+		t.Fatalf("expected exactly 2 openapi-drift issues, got %d: %+v", len(issues), issues)
+	}
+
+	// JSON OpenAPI via explicit Options.OpenAPI override
+	writeFile(t, filepath.Join(tmp, "spec.json"), `{
+  "paths": {
+    "/api/v1/guilds/{guild_id}": {"get": {}},
+    "/api/v1/guilds/{guild_id}/secret": {"post": {}}
+  }
+}`)
+	issuesJSON, err := LintProjectWithOptions(tmp, Options{OpenAPI: "spec.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issuesJSON) != 0 {
+		t.Fatalf("expected 0 drift issues against matching JSON spec, got %+v", issuesJSON)
+	}
+}

@@ -2,6 +2,8 @@ package compiler
 
 import (
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"path"
 	"regexp"
 	"sort"
@@ -38,18 +40,26 @@ func generateCoreFiles(proj *ir.Project, domainBlocks map[string]string, domainI
 		IsGo:    true,
 	})
 
-	// 3. UseCases: internal/gen/usecase/<feature_snake>/usecase.go (+ optional usecase_test.go)
+	// 3. UseCases: internal/gen/usecase/<pkg>/<file>.go (+ optional <file>_test.go)
 	for _, feat := range proj.Features {
+		dirRel, _, _, _, grouped := useCasePkgInfo(proj, feat)
+		ucFile := "usecase.go"
+		testFile := "usecase_test.go"
+		if grouped {
+			base := ir.ToSnakeCase(feat.Name)
+			ucFile = base + ".go"
+			testFile = base + "_test.go"
+		}
 		if feat.UseCase != nil {
 			files = append(files, plugin.GeneratedFile{
-				RelPath: path.Join(proj.OutDir, "usecase", ir.ToSnakeCase(feat.Name), "usecase.go"),
+				RelPath: path.Join(proj.OutDir, "usecase", dirRel, ucFile),
 				Content: emitUseCaseFile(proj, feat, ucImports[feat.RelPath]),
 				IsGo:    true,
 			})
 		}
 		if feat.TestBlock != nil && strings.TrimSpace(feat.DesugaredTest) != "" {
 			files = append(files, plugin.GeneratedFile{
-				RelPath: path.Join(proj.OutDir, "usecase", ir.ToSnakeCase(feat.Name), "usecase_test.go"),
+				RelPath: path.Join(proj.OutDir, "usecase", dirRel, testFile),
 				Content: emitUseCaseTestFile(proj, feat),
 				IsGo:    true,
 			})
@@ -262,12 +272,6 @@ func emitUseCasePorts(proj *ir.Project) string {
 		}
 		if valChecks.Len() > 0 {
 			b.WriteString("\tvar _issues []welsiprt.ValidationIssue\n")
-			b.WriteString("\t_seen := map[string]struct{}{}\n")
-			b.WriteString("\t_addErr := func(field, rule, param, msg string) {\n")
-			b.WriteString("\t\tif _, exists := _seen[field]; exists {\n\t\t\treturn\n\t\t}\n")
-			b.WriteString("\t\t_seen[field] = struct{}{}\n")
-			b.WriteString("\t\t_issues = append(_issues, welsiprt.ValidationIssue{Field: field, Rule: rule, Param: param, Message: msg})\n")
-			b.WriteString("\t}\n")
 			b.WriteString(valChecks.String())
 			b.WriteString("\tif len(_issues) > 0 {\n")
 			b.WriteString("\t\treturn welsiprt.NewValidationIssues(_issues)\n")
@@ -344,7 +348,15 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 			}
 		}
 	}
-	var b strings.Builder
+	type valBranch struct {
+		cond  string
+		issue string
+	}
+	var branches []valBranch
+	addBranch := func(cond, rule, param, msg string) {
+		issue := fmt.Sprintf("welsiprt.ValidationIssue{Field: %q, Rule: %q, Param: %q, Message: %q}", fld.JSONName, rule, param, msg)
+		branches = append(branches, valBranch{cond: cond, issue: issue})
+	}
 	for _, vr := range rules {
 		switch vr.Rule {
 		case "required":
@@ -355,21 +367,23 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 			switch {
 			case fld.Type == "string":
 				usesStrings = true
-				b.WriteString(fmt.Sprintf("\tif strings.TrimSpace(in.%s) == \"\" {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("strings.TrimSpace(in.%s) == \"\"", fld.Name), "required", "", msg)
 			case fld.Type == "*string":
 				usesStrings = true
-				b.WriteString(fmt.Sprintf("\tif in.%s == nil || strings.TrimSpace(*in.%s) == \"\" {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("in.%s == nil || strings.TrimSpace(*in.%s) == \"\"", fld.Name, fld.Name), "required", "", msg)
 			case fld.Type == "welsiprt.Nullable[string]":
 				usesStrings = true
-				b.WriteString(fmt.Sprintf("\tif !in.%s.Valid || strings.TrimSpace(in.%s.Value) == \"\" {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("!in.%s.Valid || strings.TrimSpace(in.%s.Value) == \"\"", fld.Name, fld.Name), "required", "", msg)
 			case strings.HasPrefix(fld.Type, "welsiprt.Nullable["):
-				b.WriteString(fmt.Sprintf("\tif !in.%s.Valid {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("!in.%s.Valid", fld.Name), "required", "", msg)
 			case strings.HasPrefix(fld.Type, "*"):
-				b.WriteString(fmt.Sprintf("\tif in.%s == nil {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("in.%s == nil", fld.Name), "required", "", msg)
 			case strings.HasPrefix(fld.Type, "[]"):
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) == 0 {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("len(in.%s) == 0", fld.Name), "required", "", msg)
 			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
-				b.WriteString(fmt.Sprintf("\tif in.%s == 0 {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("in.%s == 0", fld.Name), "required", "", msg)
+			case fld.Type != "bool":
+				addBranch(fmt.Sprintf("welsiprt.IsEmpty(in.%s)", fld.Name), "required", "", msg)
 			}
 		case "email":
 			msg := vr.Message
@@ -379,13 +393,13 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 			switch fld.Type {
 			case "string":
 				usesStrings = true
-				b.WriteString(fmt.Sprintf("\tif _s := strings.TrimSpace(in.%s); _s != \"\" && !welsiprt.IsValidEmail(_s) {\n\t\t_addErr(%q, \"email\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("strings.TrimSpace(in.%s) != \"\" && !welsiprt.IsValidEmail(strings.TrimSpace(in.%s))", fld.Name, fld.Name), "email", "", msg)
 			case "*string":
 				usesStrings = true
-				b.WriteString(fmt.Sprintf("\tif in.%s != nil {\n\t\tif _s := strings.TrimSpace(*in.%s); _s != \"\" && !welsiprt.IsValidEmail(_s) {\n\t\t\t_addErr(%q, \"email\", \"\", %q)\n\t\t}\n\t}\n", fld.Name, fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("in.%s != nil && strings.TrimSpace(*in.%s) != \"\" && !welsiprt.IsValidEmail(strings.TrimSpace(*in.%s))", fld.Name, fld.Name, fld.Name), "email", "", msg)
 			case "welsiprt.Nullable[string]":
 				usesStrings = true
-				b.WriteString(fmt.Sprintf("\tif in.%s.Valid {\n\t\tif _s := strings.TrimSpace(in.%s.Value); _s != \"\" && !welsiprt.IsValidEmail(_s) {\n\t\t\t_addErr(%q, \"email\", \"\", %q)\n\t\t}\n\t}\n", fld.Name, fld.Name, fld.JSONName, msg))
+				addBranch(fmt.Sprintf("in.%s.Valid && strings.TrimSpace(in.%s.Value) != \"\" && !welsiprt.IsValidEmail(strings.TrimSpace(in.%s.Value))", fld.Name, fld.Name, fld.Name), "email", "", msg)
 			}
 		case "min":
 			n, err := strconv.Atoi(vr.Param)
@@ -399,29 +413,29 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 				if msg == "" {
 					msg = fmt.Sprintf("length must be at least %d", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif utf8.RuneCountInString(strings.TrimSpace(in.%s)) < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("utf8.RuneCountInString(strings.TrimSpace(in.%s)) < %d", fld.Name, n), "min", vr.Param, msg)
 			case fld.Type == "*string":
 				usesStrings, usesUTF8 = true, true
 				if msg == "" {
 					msg = fmt.Sprintf("length must be at least %d", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif in.%s != nil && utf8.RuneCountInString(strings.TrimSpace(*in.%s)) < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("in.%s != nil && utf8.RuneCountInString(strings.TrimSpace(*in.%s)) < %d", fld.Name, fld.Name, n), "min", vr.Param, msg)
 			case fld.Type == "welsiprt.Nullable[string]":
 				usesStrings, usesUTF8 = true, true
 				if msg == "" {
 					msg = fmt.Sprintf("length must be at least %d", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif in.%s.Valid && utf8.RuneCountInString(strings.TrimSpace(in.%s.Value)) < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("in.%s.Valid && utf8.RuneCountInString(strings.TrimSpace(in.%s.Value)) < %d", fld.Name, fld.Name, n), "min", vr.Param, msg)
 			case strings.HasPrefix(fld.Type, "[]"):
 				if msg == "" {
 					msg = fmt.Sprintf("must contain at least %d item(s)", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("len(in.%s) < %d", fld.Name, n), "min", vr.Param, msg)
 			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
 				if msg == "" {
 					msg = fmt.Sprintf("must be at least %d", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif in.%s < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("in.%s < %d", fld.Name, n), "min", vr.Param, msg)
 			}
 		case "max":
 			n, err := strconv.Atoi(vr.Param)
@@ -435,37 +449,72 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 				if msg == "" {
 					msg = fmt.Sprintf("length must be at most %d", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif utf8.RuneCountInString(strings.TrimSpace(in.%s)) > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("utf8.RuneCountInString(strings.TrimSpace(in.%s)) > %d", fld.Name, n), "max", vr.Param, msg)
 			case fld.Type == "*string":
 				usesStrings, usesUTF8 = true, true
 				if msg == "" {
 					msg = fmt.Sprintf("length must be at most %d", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif in.%s != nil && utf8.RuneCountInString(strings.TrimSpace(*in.%s)) > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("in.%s != nil && utf8.RuneCountInString(strings.TrimSpace(*in.%s)) > %d", fld.Name, fld.Name, n), "max", vr.Param, msg)
 			case fld.Type == "welsiprt.Nullable[string]":
 				usesStrings, usesUTF8 = true, true
 				if msg == "" {
 					msg = fmt.Sprintf("length must be at most %d", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif in.%s.Valid && utf8.RuneCountInString(strings.TrimSpace(in.%s.Value)) > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("in.%s.Valid && utf8.RuneCountInString(strings.TrimSpace(in.%s.Value)) > %d", fld.Name, fld.Name, n), "max", vr.Param, msg)
 			case strings.HasPrefix(fld.Type, "[]"):
 				if msg == "" {
 					msg = fmt.Sprintf("must contain at most %d item(s)", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("len(in.%s) > %d", fld.Name, n), "max", vr.Param, msg)
 			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
 				if msg == "" {
 					msg = fmt.Sprintf("must be at most %d", n)
 				}
-				b.WriteString(fmt.Sprintf("\tif in.%s > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+				addBranch(fmt.Sprintf("in.%s > %d", fld.Name, n), "max", vr.Param, msg)
 			}
 		}
 	}
+	if len(branches) == 0 {
+		return "", usesStrings, usesUTF8
+	}
+	var b strings.Builder
+	for i, br := range branches {
+		if i == 0 {
+			b.WriteString("\tif ")
+		} else {
+			b.WriteString(" else if ")
+		}
+		b.WriteString(br.cond)
+		b.WriteString(" {\n\t\t_issues = append(_issues, ")
+		b.WriteString(br.issue)
+		b.WriteString(")\n\t}")
+	}
+	b.WriteString("\n")
 	return b.String(), usesStrings, usesUTF8
 }
 
+func useCasePkgInfo(proj *ir.Project, feat ir.Feature) (dirRel, pkgName, structName, ctorName string, grouped bool) {
+	if proj.UseCaseLayout != "grouped" {
+		snake := ir.ToSnakeCase(feat.Name)
+		return snake, snake, "UseCase", "New", false
+	}
+	sub := strings.TrimPrefix(feat.RelPath, "features/")
+	pkg := "app"
+	if idx := strings.IndexByte(sub, '/'); idx > 0 {
+		seg := ir.ToSnakeCase(sub[:idx])
+		if seg != "" {
+			pkg = seg
+		}
+	}
+	if token.Lookup(pkg).IsKeyword() {
+		pkg += "_uc"
+	}
+	return pkg, pkg, feat.Name + "UseCase", "New" + feat.Name, true
+}
+
 func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string) string {
-	pkgName := ir.ToSnakeCase(feat.Name)
+	_, pkgName, structName, ctorName, grouped := useCasePkgInfo(proj, feat)
 	domainImport := path.Join(proj.ModulePath, proj.OutDir, "domain")
 	portsImport := path.Join(proj.ModulePath, proj.OutDir, "ports")
 
@@ -503,6 +552,19 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 			cacheKeyExpr = keyStr
 		}
 	}
+	hasDecorators := hasTx || hasTrace || hasRetry || hasCache
+
+	desugaredUC := feat.DesugaredUC
+	inType := "Input"
+	outType := "Output"
+	if grouped {
+		inType = "ports." + feat.Name + "Input"
+		outType = "ports." + feat.Name + "Output"
+		desugaredUC = rewriteIdentifiersGoScanner(desugaredUC, map[string]string{
+			"Input":  inType,
+			"Output": outType,
+		}, nil)
+	}
 
 	impSet := map[string]struct{}{
 		"context":   {},
@@ -511,7 +573,7 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	for _, imp := range explicitImports {
 		impSet[imp] = struct{}{}
 	}
-	if feat.UsesRuntime || hasTx || hasTrace || hasRetry || hasCache || needsRuntimeForInjects(feat.Injects) || strings.Contains(feat.DesugaredUC, "welsiprt.") {
+	if feat.UsesRuntime || hasDecorators || needsRuntimeForInjects(feat.Injects) || strings.Contains(desugaredUC, "welsiprt.") {
 		impSet["github.com/BawNer/welsip/runtime/welsiprt"] = struct{}{}
 	}
 	if feat.UsesFmt || hasCache {
@@ -520,7 +582,7 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	if hasCache {
 		impSet["time"] = struct{}{}
 	}
-	if strings.Contains(feat.DesugaredUC, "domain.") {
+	if strings.Contains(desugaredUC, "domain.") {
 		impSet[domainImport] = struct{}{}
 	}
 	aliasImports := map[string]string{}
@@ -535,18 +597,20 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 			}
 		}
 	}
-	detectStdImports(feat.DesugaredUC, impSet)
+	detectStdImports(desugaredUC, impSet)
 
 	var b strings.Builder
 	b.WriteString("// Code generated by welsipc. DO NOT EDIT.\n")
 	b.WriteString(fmt.Sprintf("package %s\n\n", pkgName))
 	writeImportBlockAliased(&b, impSet, aliasImports)
 
-	b.WriteString(fmt.Sprintf("type Input = ports.%sInput\n", feat.Name))
-	b.WriteString(fmt.Sprintf("type Output = ports.%sOutput\n\n", feat.Name))
+	if !grouped {
+		b.WriteString(fmt.Sprintf("type Input = ports.%sInput\n", feat.Name))
+		b.WriteString(fmt.Sprintf("type Output = ports.%sOutput\n\n", feat.Name))
+	}
 
 	// UseCase struct & constructor
-	b.WriteString("type UseCase struct {\n")
+	b.WriteString(fmt.Sprintf("type %s struct {\n", structName))
 	if hasTx {
 		b.WriteString("\ttx welsiprt.TxManager\n")
 	}
@@ -572,83 +636,89 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 		ctorParams = append(ctorParams, fmt.Sprintf("%s %s", dep.VarName, dep.Type))
 		structInits = append(structInits, fmt.Sprintf("\t\t%s: %s,", dep.VarName, dep.VarName))
 	}
-	b.WriteString(fmt.Sprintf("func New(%s) *UseCase {\n", strings.Join(ctorParams, ", ")))
-	b.WriteString("\treturn &UseCase{\n")
+	b.WriteString(fmt.Sprintf("func %s(%s) *%s {\n", ctorName, strings.Join(ctorParams, ", "), structName))
+	b.WriteString(fmt.Sprintf("\treturn &%s{\n", structName))
 	for _, initLine := range structInits {
 		b.WriteString(initLine + "\n")
 	}
 	b.WriteString("\t}\n}\n\n")
 
-	// Public Execute method applying decorators
-	b.WriteString("func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {\n")
-	b.WriteString("\tvar out Output\n")
-	b.WriteString("\trun := func(ctx context.Context) error {\n")
-	b.WriteString("\t\tvar err error\n")
-	b.WriteString("\t\tout, err = uc.execute(ctx, in)\n")
-	b.WriteString("\t\treturn err\n")
-	b.WriteString("\t}\n")
-	if hasTx {
-		b.WriteString("\tprevTx := run\n")
-		b.WriteString("\trun = func(ctx context.Context) error { return uc.tx.WithinTx(ctx, prevTx) }\n")
-	}
-	if hasRetry {
-		b.WriteString("\tprevRetry := run\n")
-		b.WriteString(fmt.Sprintf("\trun = func(ctx context.Context) error { return welsiprt.Retry(ctx, %d, prevRetry) }\n", retryAttempts))
-	}
-	if hasCache {
-		keyPart := "in"
-		if cacheKeyExpr != "" {
-			keyPart = cacheKeyExpr
-		}
-		b.WriteString("\tprevCache := run\n")
-		b.WriteString("\trun = func(ctx context.Context) error {\n")
-		b.WriteString(fmt.Sprintf("\t\t_ck := fmt.Sprintf(\"%s:%%v\", %s)\n", feat.Name, keyPart))
-		b.WriteString(fmt.Sprintf("\t\t_res, _cerr := welsiprt.Cached[Output](ctx, uc.cache, _ck, %d*time.Nanosecond, func(ctx context.Context) (Output, error) {\n", cacheTTL.Nanoseconds()))
-		b.WriteString("\t\t\tif err := prevCache(ctx); err != nil {\n")
-		b.WriteString("\t\t\t\tvar _zero Output\n")
-		b.WriteString("\t\t\t\treturn _zero, err\n")
-		b.WriteString("\t\t\t}\n")
-		b.WriteString("\t\t\treturn out, nil\n")
-		b.WriteString("\t\t})\n")
-		b.WriteString("\t\tif _cerr != nil {\n")
-		b.WriteString("\t\t\treturn _cerr\n")
-		b.WriteString("\t\t}\n")
-		b.WriteString("\t\tout = _res\n")
-		b.WriteString("\t\treturn nil\n")
+	// Public Execute method (direct when no decorators are attached; wrapped pipeline otherwise)
+	b.WriteString(fmt.Sprintf("func (uc *%s) Execute(ctx context.Context, in %s) (%s, error) {\n", structName, inType, outType))
+	if !hasDecorators {
+		b.WriteString("\treturn uc.execute(ctx, in)\n")
+		b.WriteString("}\n\n")
+	} else {
+		b.WriteString(fmt.Sprintf("\tvar out %s\n", outType))
+		b.WriteString("\trun := func(ctx context.Context) error {\n")
+		b.WriteString("\t\tvar err error\n")
+		b.WriteString("\t\tout, err = uc.execute(ctx, in)\n")
+		b.WriteString("\t\treturn err\n")
 		b.WriteString("\t}\n")
+		if hasTx {
+			b.WriteString("\tprevTx := run\n")
+			b.WriteString("\trun = func(ctx context.Context) error { return uc.tx.WithinTx(ctx, prevTx) }\n")
+		}
+		if hasRetry {
+			b.WriteString("\tprevRetry := run\n")
+			b.WriteString(fmt.Sprintf("\trun = func(ctx context.Context) error { return welsiprt.Retry(ctx, %d, prevRetry) }\n", retryAttempts))
+		}
+		if hasCache {
+			keyPart := "in"
+			if cacheKeyExpr != "" {
+				keyPart = cacheKeyExpr
+			}
+			b.WriteString("\tprevCache := run\n")
+			b.WriteString("\trun = func(ctx context.Context) error {\n")
+			b.WriteString(fmt.Sprintf("\t\t_ck := fmt.Sprintf(\"%s:%%v\", %s)\n", feat.Name, keyPart))
+			b.WriteString(fmt.Sprintf("\t\t_res, _cerr := welsiprt.Cached[%s](ctx, uc.cache, _ck, %d*time.Nanosecond, func(ctx context.Context) (%s, error) {\n", outType, cacheTTL.Nanoseconds(), outType))
+			b.WriteString("\t\t\tif err := prevCache(ctx); err != nil {\n")
+			b.WriteString(fmt.Sprintf("\t\t\t\tvar _zero %s\n", outType))
+			b.WriteString("\t\t\t\treturn _zero, err\n")
+			b.WriteString("\t\t\t}\n")
+			b.WriteString("\t\t\treturn out, nil\n")
+			b.WriteString("\t\t})\n")
+			b.WriteString("\t\tif _cerr != nil {\n")
+			b.WriteString("\t\t\treturn _cerr\n")
+			b.WriteString("\t\t}\n")
+			b.WriteString("\t\tout = _res\n")
+			b.WriteString("\t\treturn nil\n")
+			b.WriteString("\t}\n")
+		}
+		if hasTrace {
+			b.WriteString("\tprevTrace := run\n")
+			b.WriteString(fmt.Sprintf("\trun = func(ctx context.Context) error { return welsiprt.Trace(ctx, %q, prevTrace) }\n", traceName))
+		}
+		b.WriteString("\tif err := run(ctx); err != nil {\n")
+		b.WriteString(fmt.Sprintf("\t\tvar _zero %s\n", outType))
+		b.WriteString("\t\treturn _zero, err\n")
+		b.WriteString("\t}\n")
+		b.WriteString("\treturn out, nil\n")
+		b.WriteString("}\n\n")
 	}
-	if hasTrace {
-		b.WriteString("\tprevTrace := run\n")
-		b.WriteString(fmt.Sprintf("\trun = func(ctx context.Context) error { return welsiprt.Trace(ctx, %q, prevTrace) }\n", traceName))
-	}
-	b.WriteString("\tif err := run(ctx); err != nil {\n")
-	b.WriteString("\t\tvar _zero Output\n")
-	b.WriteString("\t\treturn _zero, err\n")
-	b.WriteString("\t}\n")
-	b.WriteString("\treturn out, nil\n")
-	b.WriteString("}\n\n")
 
-	// Transform `func Execute(` -> `func (uc *UseCase) execute(` and inject dep bindings
-	ucBody := rewriteExecuteMethod(feat.DesugaredUC, feat.Injects)
+	// Transform `func Execute(` -> `func (uc *<StructName>) execute(` and inject dep bindings
+	ucBody := rewriteExecuteMethod(desugaredUC, feat.Injects, structName)
 	b.WriteString(fmt.Sprintf("//line %s:%d\n", feat.RelPath, feat.UseCase.StartLine))
 	b.WriteString(ucBody)
 	b.WriteString("\n\n")
-	b.WriteString(fmt.Sprintf("var _ ports.%sUseCase = (*UseCase)(nil)\n", feat.Name))
+	b.WriteString(fmt.Sprintf("var _ ports.%sUseCase = (*%s)(nil)\n", feat.Name, structName))
 
 	return b.String()
 }
 
-func rewriteExecuteMethod(code string, deps []ir.InjectedDep) string {
+func rewriteExecuteMethod(code string, deps []ir.InjectedDep, structName string) string {
 	loc := executeDeclRe.FindStringIndex(code)
 	if loc == nil {
 		return code
 	}
-	replaced := code[:loc[0]] + "func (uc *UseCase) execute(" + code[loc[1]:]
+	prefix := fmt.Sprintf("func (uc *%s) execute(", structName)
+	replaced := code[:loc[0]] + prefix + code[loc[1]:]
 	if len(deps) == 0 {
 		return replaced
 	}
 	// Find opening '{' of execute(...)
-	openParen := loc[0] + len("func (uc *UseCase) execute(") - 1
+	openParen := loc[0] + len(prefix) - 1
 	closeParen := findMatchingParenSimple(replaced, openParen)
 	if closeParen < 0 {
 		return replaced
@@ -667,6 +737,72 @@ func rewriteExecuteMethod(code string, deps []ir.InjectedDep) string {
 	return replaced[:insertAt] + bindings.String() + replaced[insertAt:]
 }
 
+func rewriteIdentifiersGoScanner(src string, identRepl, callRepl map[string]string) string {
+	if len(identRepl) == 0 && len(callRepl) == 0 {
+		return src
+	}
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(src))
+	var s scanner.Scanner
+	s.Init(file, []byte(src), nil, 0)
+
+	type tokRec struct {
+		offset int
+		tok    token.Token
+		lit    string
+	}
+	var toks []tokRec
+	for {
+		pos, tok, lit := s.Scan()
+		if tok == token.EOF {
+			break
+		}
+		toks = append(toks, tokRec{
+			offset: file.Offset(pos),
+			tok:    tok,
+			lit:    lit,
+		})
+	}
+
+	var b strings.Builder
+	last := 0
+	for i, tk := range toks {
+		if tk.tok != token.IDENT {
+			continue
+		}
+		var prevTok token.Token
+		if i > 0 {
+			prevTok = toks[i-1].tok
+		}
+		if prevTok == token.PERIOD {
+			continue
+		}
+		var nextTok token.Token
+		if i+1 < len(toks) {
+			nextTok = toks[i+1].tok
+		}
+
+		var repl string
+		var ok bool
+		if repl, ok = identRepl[tk.lit]; ok && nextTok != token.COLON {
+			// direct identifier replacement
+		} else if callRepl != nil && nextTok == token.LPAREN {
+			repl, ok = callRepl[tk.lit]
+		}
+		if !ok {
+			continue
+		}
+		b.WriteString(src[last:tk.offset])
+		b.WriteString(repl)
+		last = tk.offset + len(tk.lit)
+	}
+	if last == 0 {
+		return src
+	}
+	b.WriteString(src[last:])
+	return b.String()
+}
+
 func findMatchingParenSimple(s string, openIdx int) int {
 	depth := 1
 	for i := openIdx + 1; i < len(s); i++ {
@@ -683,7 +819,7 @@ func findMatchingParenSimple(s string, openIdx int) int {
 }
 
 func emitUseCaseTestFile(proj *ir.Project, feat ir.Feature) string {
-	pkgName := ir.ToSnakeCase(feat.Name)
+	_, pkgName, _, ctorName, grouped := useCasePkgInfo(proj, feat)
 	domainImport := path.Join(proj.ModulePath, proj.OutDir, "domain")
 	portsImport := path.Join(proj.ModulePath, proj.OutDir, "ports")
 	mocksImport := path.Join(proj.ModulePath, proj.OutDir, "mocks")
@@ -695,6 +831,14 @@ func emitUseCaseTestFile(proj *ir.Project, feat ir.Feature) string {
 		impSet[imp] = struct{}{}
 	}
 	code := feat.DesugaredTest
+	if grouped {
+		code = rewriteIdentifiersGoScanner(code, map[string]string{
+			"Input":  "ports." + feat.Name + "Input",
+			"Output": "ports." + feat.Name + "Output",
+		}, map[string]string{
+			"New": ctorName,
+		})
+	}
 	if strings.Contains(code, "context.") {
 		impSet["context"] = struct{}{}
 	}
@@ -841,8 +985,9 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		if f.UseCase == nil {
 			continue
 		}
-		ucPkg := path.Join(proj.ModulePath, proj.OutDir, "usecase", ir.ToSnakeCase(f.Name))
-		alias := "uc_" + ir.ToSnakeCase(f.Name)
+		dirRel, _, _, _, _ := useCasePkgInfo(proj, f)
+		ucPkg := path.Join(proj.ModulePath, proj.OutDir, "usecase", dirRel)
+		alias := "uc_" + dirRel
 		impMap[ucPkg] = alias
 		for _, d := range f.Decorators {
 			switch d.Name {
@@ -892,6 +1037,8 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		"WithBasePath":             true,
 		"WithMaxBodyBytes":         true,
 		"WithMaxMultipartBytes":    true,
+		"WithPathParamError":       true,
+		"WithJSONFallback":         true,
 	}
 
 	var orderedProviders []*diProviderEntry
@@ -988,6 +1135,8 @@ type appOptions struct {
 	basePath                 string
 	maxBodyBytes             int64
 	maxMultipartBytes        int64
+	pathParamError           welsiprt.PathParamErrorFunc
+	jsonFallback             bool
 `)
 	for _, e := range orderedProviders {
 		b.WriteString(fmt.Sprintf("\t%s %s\n", e.Field, e.PortType))
@@ -1094,6 +1243,18 @@ func WithMaxMultipartBytes(limit int64) AppOption {
 	}
 }
 
+func WithPathParamError(fn welsiprt.PathParamErrorFunc) AppOption {
+	return func(o *appOptions) {
+		o.pathParamError = fn
+	}
+}
+
+func WithJSONFallback() AppOption {
+	return func(o *appOptions) {
+		o.jsonFallback = true
+	}
+}
+
 `)
 	for _, e := range orderedProviders {
 		b.WriteString(fmt.Sprintf("func %s(v %s) AppOption {\n", e.OptName, e.PortType))
@@ -1170,7 +1331,8 @@ func BuildApp(opts ...AppOption) *App {
 		if f.UseCase == nil {
 			continue
 		}
-		alias := "uc_" + ir.ToSnakeCase(f.Name)
+		dirRel, _, _, ctorName, _ := useCasePkgInfo(proj, f)
+		alias := "uc_" + dirRel
 		ucVar := lowerFirst(f.Name) + "UC"
 
 		var args []string
@@ -1199,7 +1361,7 @@ func BuildApp(opts ...AppOption) *App {
 			args = append(args, prov.VarName)
 		}
 
-		b.WriteString(fmt.Sprintf("\t%s := %s.New(%s)\n", ucVar, alias, strings.Join(args, ", ")))
+		b.WriteString(fmt.Sprintf("\t%s := %s.%s(%s)\n", ucVar, alias, ctorName, strings.Join(args, ", ")))
 		if f.Route != nil {
 			routedUCVars = append(routedUCVars, ucVar)
 		}
@@ -1241,6 +1403,8 @@ func BuildApp(opts ...AppOption) *App {
 		DisableInternalRoutes: cfg.disableInternalRoutes,
 		MaxBodyBytes:          cfg.maxBodyBytes,
 		MaxMultipartBytes:     cfg.maxMultipartBytes,
+		PathParamError:        cfg.pathParamError,
+		JSONFallback:          cfg.jsonFallback,
 	}
 	_ = httpCfg
 `)
@@ -1281,6 +1445,9 @@ func BuildApp(opts ...AppOption) *App {
 			extMux.Handle(er.pattern, er.handler)
 		}
 		baseHandler = extMux
+	}
+	if cfg.jsonFallback {
+		baseHandler = welsiprt.JSONFallbackMiddleware(cfg.errorWriter)(baseHandler)
 	}
 	if bp := strings.TrimRight(strings.TrimSpace(cfg.basePath), "/"); bp != "" && bp != "/" {
 		if !strings.HasPrefix(bp, "/") {

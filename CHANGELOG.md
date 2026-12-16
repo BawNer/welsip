@@ -2,6 +2,16 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.6.0 — 2026-12-16
+- **Hot-Path Runtime Allocations (−2 allocs/req)**: Embedded `ResponseMeta` by value inside `RequestState` and removed unconditional `make(http.Header)` allocation in `NewResponseMeta()`, cutting 2 heap allocations on every HTTP request and keeping authenticated routes at zero extra allocations.
+- **Zero-Map `Validate()` & Decorator-Free `Execute`**: Replaced `_seen` map + `_addErr` closure in generated `Input.Validate()` with static per-field `if / else if` chains (−11% invalid validation latency), and emitted direct `return uc.execute(ctx, in)` when a usecase uses no decorators (`@tx`/`@cache`/`@trace`/`@retry`).
+- **Faster `welsipc` Compiler**: Single-pass `gofmt` when no `//line` directive is present, parallel formatting across >4 pending files, and SHA-256 format-hash caching for no-op builds (−20% full build, −40% time / −64% B/op on incremental no-op).
+- **Typed `@from(...)` Parameters (`TextUnmarshaler`) & `di.WithPathParamError`**: Added support for `uuid.UUID`, `time.Time`, `*time.Time`, and any `encoding.TextUnmarshaler` value or pointer in `@from("path.*|query.*|header.*|auth.*")`, `welsiprt.IsEmpty` for `@validate("required")` on custom types, and `di.WithPathParamError` (e.g. mapping malformed path IDs to `404`).
+- **Built-In Request Metadata Helpers & `Claims.Data`**: Added `welsiprt.RequestClientIP(ctx)` (honoring `TrustedProxies`), `RequestUserAgent(ctx)`, `RequestHost(ctx)`, `RequestScheme(ctx)`, `RequestHeader(ctx, key)`, plus `Claims.Data` and generic `welsiprt.ClaimsData[T](ctx)`.
+- **JSON `404`/`405` Fallback (`di.WithJSONFallback`)**: Added `welsiprt.JSONFallbackMiddleware` (`ErrNotFound` / `ErrMethodNotAllowed`) preserving `Allow` headers on `405` and formatting `http.ServeMux` fallbacks through the configured `ErrorWriter`.
+- **Large-Project Scaling (`MuxDeps` + `usecaseLayout: "grouped"`)**: Added `httpstd.MuxDeps` and `httpstd.NewMuxWithDeps` (used by `di.BuildApp`; `NewMux`/`NewMuxWithConfig` preserved for compatibility) and `"codegen": {"usecaseLayout": "grouped"}` in `welsip.json` to group feature usecases by bounded-context package.
+- **DX Polish & OpenAPI Drift Check**: Added `(Nullable[T]).Ptr()`, `welsip lint --openapi <path>` / `lint.openapi` + `lint.openapiIgnore` YAML/JSON route verification, `GET` auth benchmark, and CI generated-file sync checks.
+
 ## v1.5.0 — 2026-12-16
 - **Separate JSON & Multipart Body Limits + Per-Route `maxBody`**: Added `HTTPMuxConfig.MaxMultipartBytes` (`di.WithMaxMultipartBytes`), exempted `content="multipart"` routes from the JSON `MaxBodyBytes` cap, and added `<route maxBody="5MB" />` for per-endpoint overrides.
 - **Direct Go DTO & Top-Level JSON Array `output`**: Added `output []pkg.Type` / `output pkg.Type` in `<contract>` (emitting Go type aliases in `ports/usecases.go`, generic `var _zero Output` returns in `usecase`, OpenAPI `type: array` schemas, and automatic `[]` serialization for `nil` slices instead of `null`).

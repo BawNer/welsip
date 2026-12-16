@@ -48,7 +48,8 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 		}
 		isMP := isMultipartRoute(f)
 		for _, fld := range f.Contract.Input {
-			if fld.Type == "int" || fld.Type == "int64" || fld.Type == "bool" {
+			switch fld.Type {
+			case "int", "int64", "bool", "*int", "*int64", "*bool":
 				if fld.From != "" && !strings.HasPrefix(fld.From, "file.") {
 					needsStrconv = true
 				} else if fld.From == "" && isMP {
@@ -99,17 +100,30 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 `)
 	}
 
-	// Constructor NewMux([auth welsiprt.Authenticator,] uc1 ports.XUseCase, ...) http.Handler
+	// MuxDeps bundles dependencies for NewMuxWithDeps (avoiding long positional argument lists).
+	b.WriteString("type MuxDeps struct {\n")
+	if needsAuth {
+		b.WriteString("\tAuth welsiprt.Authenticator\n")
+	}
+	for _, f := range routed {
+		b.WriteString(fmt.Sprintf("\t%s ports.%sUseCase\n", f.Name, f.Name))
+	}
+	b.WriteString("}\n\n")
+
+	// Backwards-compatible constructors NewMux and NewMuxWithConfig delegating to NewMuxWithDeps.
 	var params []string
 	var forwardArgs []string
+	var depsAssign []string
 	if needsAuth {
 		params = append(params, "auth welsiprt.Authenticator")
 		forwardArgs = append(forwardArgs, "auth")
+		depsAssign = append(depsAssign, "\t\tAuth: auth,")
 	}
 	for _, f := range routed {
 		pName := lowerFirst(f.Name) + "UC"
 		params = append(params, fmt.Sprintf("%s ports.%sUseCase", pName, f.Name))
 		forwardArgs = append(forwardArgs, pName)
+		depsAssign = append(depsAssign, fmt.Sprintf("\t\t%s: %s,", f.Name, pName))
 	}
 	b.WriteString(fmt.Sprintf("func NewMux(%s) http.Handler {\n", strings.Join(params, ", ")))
 	if len(forwardArgs) > 0 {
@@ -121,6 +135,13 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 
 	cfgParams := append([]string{"cfg welsiprt.HTTPMuxConfig"}, params...)
 	b.WriteString(fmt.Sprintf("func NewMuxWithConfig(%s) http.Handler {\n", strings.Join(cfgParams, ", ")))
+	b.WriteString("\treturn NewMuxWithDeps(cfg, MuxDeps{\n")
+	for _, line := range depsAssign {
+		b.WriteString(line + "\n")
+	}
+	b.WriteString("\t})\n}\n\n")
+
+	b.WriteString("func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {\n")
 	b.WriteString("\tmux := http.NewServeMux()\n")
 	b.WriteString("\tif !cfg.DisableInternalRoutes {\n")
 	b.WriteString("\t\tmux.HandleFunc(\"GET /_welsip/health\", func(w http.ResponseWriter, r *http.Request) {\n")
@@ -132,10 +153,8 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		b.WriteString("\t\tmux.Handle(\"GET /metrics\", welsiprt.DefaultMetrics.Handler())\n")
 	}
 	b.WriteString("\t}\n")
-	if len(routed) > 0 {
-		b.WriteString("\terrWriter := cfg.ErrorWriter\n")
-		b.WriteString("\tif errWriter == nil {\n\t\terrWriter = welsiprt.DefaultErrorWriter\n\t}\n")
-	}
+	b.WriteString("\terrWriter := cfg.ErrorWriter\n")
+	b.WriteString("\tif errWriter == nil {\n\t\terrWriter = welsiprt.DefaultErrorWriter\n\t}\n")
 	if needsAuth {
 		b.WriteString("\tauthErrWriter := cfg.AuthErrorHandler\n")
 		b.WriteString("\tif authErrWriter == nil {\n\t\tauthErrWriter = errWriter\n\t}\n")
@@ -149,7 +168,7 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 	b.WriteString("\n")
 
 	for idx, f := range routed {
-		ucVar := lowerFirst(f.Name) + "UC"
+		ucExpr := "deps." + f.Name
 		pattern := fmt.Sprintf("%s %s", f.Route.Method, f.Route.Path)
 		if f.Route.RateLimit != "" {
 			b.WriteString(fmt.Sprintf("\t_rlLim%d, _rlWin%d, _ := welsiprt.ParseRateLimit(%q)\n", idx, idx, f.Route.RateLimit))
@@ -161,7 +180,7 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		} else {
 			b.WriteString(fmt.Sprintf("\tmux.HandleFunc(%q, %s", pattern, handlerFn))
 		}
-		b.WriteString("\t\t_rs := welsiprt.NewRequestState()\n")
+		b.WriteString("\t\t_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)\n")
 		b.WriteString("\t\t_meta := _rs.Meta\n")
 		b.WriteString("\t\tr = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))\n")
 
@@ -174,7 +193,7 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 			b.WriteString("\t\t}\n")
 		}
 		if f.Route.Auth != "" {
-			b.WriteString("\t\t_claims, _authErr := auth.Authenticate(r)\n")
+			b.WriteString("\t\t_claims, _authErr := deps.Auth.Authenticate(r)\n")
 			b.WriteString("\t\tif _authErr != nil {\n")
 			b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
 			b.WriteString("\t\t\tauthErrWriter(w, r, _authErr)\n")
@@ -254,11 +273,12 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 			b.WriteString("\t\t}\n")
 		}
 
+		hasRouteAuth := f.Route.Auth != ""
 		for fIdx, fld := range fromFields {
-			b.WriteString(emitFromBinding(fld, fIdx))
+			b.WriteString(emitFromBinding(fld, fIdx, hasRouteAuth))
 		}
 		for _, fld := range formBodyFields {
-			b.WriteString(emitValueBinding(fld, fmt.Sprintf("r.FormValue(%q)", fld.JSONName)))
+			b.WriteString(emitValueBinding(fld, fmt.Sprintf("r.FormValue(%q)", fld.JSONName), "form", hasRouteAuth))
 		}
 
 		if f.Contract != nil {
@@ -271,7 +291,7 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 			b.WriteString("\t\t}\n")
 		}
 
-		b.WriteString(fmt.Sprintf("\t\tout, err := %s.Execute(r.Context(), in)\n", ucVar))
+		b.WriteString(fmt.Sprintf("\t\tout, err := %s.Execute(r.Context(), in)\n", ucExpr))
 		b.WriteString("\t\tif err != nil {\n")
 		b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
 		b.WriteString("\t\t\terrWriter(w, r, err)\n")
@@ -288,7 +308,9 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		}
 	}
 
-	b.WriteString("\treturn mux\n")
+	b.WriteString("\tvar h http.Handler = mux\n")
+	b.WriteString("\tif cfg.JSONFallback {\n\t\th = welsiprt.JSONFallbackMiddleware(errWriter)(h)\n\t}\n")
+	b.WriteString("\treturn h\n")
 	b.WriteString("}\n")
 
 	out.Files = append(out.Files, plugin.GeneratedFile{
@@ -296,6 +318,11 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		Content: b.String(),
 		IsGo:    true,
 	})
+
+	routedNames := make([]string, len(routed))
+	for i, f := range routed {
+		routedNames[i] = f.Name
+	}
 
 	out.ServerMounts = append(out.ServerMounts, plugin.ServerMount{
 		VarName:         "handler",
@@ -312,12 +339,19 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 			return fmt.Sprintf("httpstd.NewMux(%s)", strings.Join(args, ", "))
 		},
 		CallBuilderWithConfig: func(cfgVar string, usecaseVars []string) string {
-			args := []string{cfgVar}
+			var fields []string
 			if needsAuth {
-				args = append(args, "authenticator")
+				fields = append(fields, "\t\tAuth: authenticator,")
 			}
-			args = append(args, usecaseVars...)
-			return fmt.Sprintf("httpstd.NewMuxWithConfig(%s)", strings.Join(args, ", "))
+			for i, ucVar := range usecaseVars {
+				if i < len(routedNames) {
+					fields = append(fields, fmt.Sprintf("\t\t%s: %s,", routedNames[i], ucVar))
+				}
+			}
+			if len(fields) == 0 {
+				return fmt.Sprintf("httpstd.NewMuxWithDeps(%s, httpstd.MuxDeps{})", cfgVar)
+			}
+			return fmt.Sprintf("httpstd.NewMuxWithDeps(%s, httpstd.MuxDeps{\n%s\n\t})", cfgVar, strings.Join(fields, "\n"))
 		},
 	})
 
@@ -338,7 +372,7 @@ func isMultipartRoute(f ir.Feature) bool {
 	return false
 }
 
-func emitFromBinding(fld ir.Field, idx int) string {
+func emitFromBinding(fld ir.Field, idx int, hasRouteAuth bool) string {
 	parts := strings.SplitN(fld.From, ".", 2)
 	if len(parts) != 2 {
 		return ""
@@ -363,21 +397,54 @@ func emitFromBinding(fld ir.Field, idx int) string {
 	default:
 		return ""
 	}
-	return emitValueBinding(fld, expr)
+	return emitValueBinding(fld, expr, srcKind, hasRouteAuth)
 }
 
-func emitValueBinding(fld ir.Field, expr string) string {
+func emitParamErrCall(fld ir.Field, srcKind string, hasRouteAuth bool, defaultMsgExpr string) string {
+	switch srcKind {
+	case "path":
+		return fmt.Sprintf("\t\t\t\terrWriter(w, r, welsiprt.MapPathParamError(cfg.PathParamError, %q, _raw, _err, %s))\n", fld.JSONName, defaultMsgExpr)
+	case "auth":
+		if hasRouteAuth {
+			return "\t\t\t\tauthErrWriter(w, r, welsiprt.ErrUnauthorized)\n"
+		}
+		return "\t\t\t\terrWriter(w, r, welsiprt.ErrUnauthorized)\n"
+	default:
+		return fmt.Sprintf("\t\t\t\terrWriter(w, r, welsiprt.NewValidationError(%q, %s))\n", fld.JSONName, defaultMsgExpr)
+	}
+}
+
+func emitValueBinding(fld ir.Field, expr, srcKind string, hasRouteAuth bool) string {
 	switch fld.Type {
 	case "string":
 		return fmt.Sprintf("\t\tin.%s = %s\n", fld.Name, expr)
+	case "*string":
+		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\tin.%s = &_raw\n\t\t}\n", expr, fld.Name)
 	case "int":
-		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.Atoi(_raw)\n\t\t\tif _err != nil {\n\t\t\t\terrWriter(w, r, welsiprt.NewValidationError(%q, \"must be an integer\"))\n\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n", expr, fld.JSONName, fld.Name)
+		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.Atoi(_raw)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n",
+			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be an integer"`), fld.Name)
+	case "*int":
+		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.Atoi(_raw)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = &_v\n\t\t}\n",
+			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be an integer"`), fld.Name)
 	case "int64":
-		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseInt(_raw, 10, 64)\n\t\t\tif _err != nil {\n\t\t\t\terrWriter(w, r, welsiprt.NewValidationError(%q, \"must be an integer\"))\n\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n", expr, fld.JSONName, fld.Name)
+		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseInt(_raw, 10, 64)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n",
+			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be an integer"`), fld.Name)
+	case "*int64":
+		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseInt(_raw, 10, 64)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = &_v\n\t\t}\n",
+			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be an integer"`), fld.Name)
 	case "bool":
-		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseBool(_raw)\n\t\t\tif _err != nil {\n\t\t\t\terrWriter(w, r, welsiprt.NewValidationError(%q, \"must be a boolean\"))\n\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n", expr, fld.JSONName, fld.Name)
+		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseBool(_raw)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n",
+			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be a boolean"`), fld.Name)
+	case "*bool":
+		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseBool(_raw)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = &_v\n\t\t}\n",
+			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be a boolean"`), fld.Name)
 	default:
-		return fmt.Sprintf("\t\tin.%s = %s\n", fld.Name, expr)
+		if strings.HasPrefix(fld.Type, "*") {
+			return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\tif _err := welsiprt.UnmarshalTextPtr(&in.%s, _raw); _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t}\n",
+				expr, fld.Name, emitParamErrCall(fld, srcKind, hasRouteAuth, `"invalid value: " + _err.Error()`))
+		}
+		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\tif _err := welsiprt.UnmarshalTextValue(&in.%s, _raw); _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t}\n",
+			expr, fld.Name, emitParamErrCall(fld, srcKind, hasRouteAuth, `"invalid value: " + _err.Error()`))
 	}
 }
 

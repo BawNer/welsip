@@ -19,43 +19,30 @@ type OrdersCreateInput struct {
 
 func (in OrdersCreateInput) Validate() error {
 	var _issues []welsiprt.ValidationIssue
-	_seen := map[string]struct{}{}
-	_addErr := func(field, rule, param, msg string) {
-		if _, exists := _seen[field]; exists {
-			return
-		}
-		_seen[field] = struct{}{}
-		_issues = append(_issues, welsiprt.ValidationIssue{Field: field, Rule: rule, Param: param, Message: msg})
-	}
 	if strings.TrimSpace(in.UserID) == "" {
-		_addErr("user_id", "required", "", "is required")
-	}
-	if utf8.RuneCountInString(strings.TrimSpace(in.UserID)) < 3 {
-		_addErr("user_id", "min", "3", "length must be at least 3")
-	}
-	if utf8.RuneCountInString(strings.TrimSpace(in.UserID)) > 64 {
-		_addErr("user_id", "max", "64", "length must be at most 64")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "required", Param: "", Message: "is required"})
+	} else if utf8.RuneCountInString(strings.TrimSpace(in.UserID)) < 3 {
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "min", Param: "3", Message: "length must be at least 3"})
+	} else if utf8.RuneCountInString(strings.TrimSpace(in.UserID)) > 64 {
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "max", Param: "64", Message: "length must be at most 64"})
 	}
 	if strings.TrimSpace(in.Email) == "" {
-		_addErr("email", "required", "", "is required")
-	}
-	if _s := strings.TrimSpace(in.Email); _s != "" && !welsiprt.IsValidEmail(_s) {
-		_addErr("email", "email", "", "must be a valid email address")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "email", Rule: "required", Param: "", Message: "is required"})
+	} else if strings.TrimSpace(in.Email) != "" && !welsiprt.IsValidEmail(strings.TrimSpace(in.Email)) {
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "email", Rule: "email", Param: "", Message: "must be a valid email address"})
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(in.Coupon)) > 32 {
-		_addErr("coupon", "max", "32", "length must be at most 32")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "coupon", Rule: "max", Param: "32", Message: "length must be at most 32"})
 	}
 	if strings.TrimSpace(in.Status) == "" {
-		_addErr("status", "required", "", "is required")
-	}
-	if utf8.RuneCountInString(strings.TrimSpace(in.Status)) < 2 {
-		_addErr("status", "min", "2", "length must be at least 2")
-	}
-	if utf8.RuneCountInString(strings.TrimSpace(in.Status)) > 20 {
-		_addErr("status", "max", "20", "length must be at most 20")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "status", Rule: "required", Param: "", Message: "is required"})
+	} else if utf8.RuneCountInString(strings.TrimSpace(in.Status)) < 2 {
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "status", Rule: "min", Param: "2", Message: "length must be at least 2"})
+	} else if utf8.RuneCountInString(strings.TrimSpace(in.Status)) > 20 {
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "status", Rule: "max", Param: "20", Message: "length must be at most 20"})
 	}
 	if len(in.Items) < 1 {
-		_addErr("items", "min", "1", "must contain at least 1 item(s)")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "items", Rule: "min", Param: "1", Message: "must contain at least 1 item(s)"})
 	}
 	if len(_issues) > 0 {
 		return welsiprt.NewValidationIssues(_issues)
@@ -79,16 +66,8 @@ type OrdersGetInput struct {
 
 func (in OrdersGetInput) Validate() error {
 	var _issues []welsiprt.ValidationIssue
-	_seen := map[string]struct{}{}
-	_addErr := func(field, rule, param, msg string) {
-		if _, exists := _seen[field]; exists {
-			return
-		}
-		_seen[field] = struct{}{}
-		_issues = append(_issues, welsiprt.ValidationIssue{Field: field, Rule: rule, Param: param, Message: msg})
-	}
 	if strings.TrimSpace(in.ID) == "" {
-		_addErr("id", "required", "", "is required")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "id", Rule: "required", Param: "", Message: "is required"})
 	}
 	if len(_issues) > 0 {
 		return welsiprt.NewValidationIssues(_issues)
@@ -102,4 +81,28 @@ type OrdersGetOutput struct {
 
 type OrdersGetUseCase interface {
 	Execute(ctx context.Context, in OrdersGetInput) (OrdersGetOutput, error)
+}
+
+type OrdersGetAuthInput struct {
+	ID     string `json:"-"`
+	UserID string `json:"-"`
+}
+
+func (in OrdersGetAuthInput) Validate() error {
+	var _issues []welsiprt.ValidationIssue
+	if strings.TrimSpace(in.ID) == "" {
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "id", Rule: "required", Param: "", Message: "is required"})
+	}
+	if len(_issues) > 0 {
+		return welsiprt.NewValidationIssues(_issues)
+	}
+	return nil
+}
+
+type OrdersGetAuthOutput struct {
+	Order *domain.Order `json:"order"`
+}
+
+type OrdersGetAuthUseCase interface {
+	Execute(ctx context.Context, in OrdersGetAuthInput) (OrdersGetAuthOutput, error)
 }

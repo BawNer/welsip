@@ -38,6 +38,15 @@ func (n Nullable[T]) ValueOr(fallback T) T {
 	return fallback
 }
 
+// Ptr returns a pointer to a copy of Value when Valid is true, or nil otherwise.
+func (n Nullable[T]) Ptr() *T {
+	if !n.Valid {
+		return nil
+	}
+	v := n.Value
+	return &v
+}
+
 // UnmarshalJSON decodes a tri-state JSON field, distinguishing omitted, null, and concrete values.
 func (n *Nullable[T]) UnmarshalJSON(data []byte) error {
 	n.Set = true

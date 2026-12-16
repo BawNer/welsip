@@ -28,11 +28,25 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 	}
 }
 
+type MuxDeps struct {
+	OrdersCreate ports.OrdersCreateUseCase
+	OrdersGet    ports.OrdersGetUseCase
+	OrdersList   ports.OrdersListUseCase
+}
+
 func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase, ordersListUC ports.OrdersListUseCase) http.Handler {
 	return NewMuxWithConfig(welsiprt.HTTPMuxConfig{}, ordersCreateUC, ordersGetUC, ordersListUC)
 }
 
 func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase, ordersListUC ports.OrdersListUseCase) http.Handler {
+	return NewMuxWithDeps(cfg, MuxDeps{
+		OrdersCreate: ordersCreateUC,
+		OrdersGet:    ordersGetUC,
+		OrdersList:   ordersListUC,
+	})
+}
+
+func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 	mux := http.NewServeMux()
 	if !cfg.DisableInternalRoutes {
 		mux.HandleFunc("GET /_welsip/health", func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +68,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 	_rlLim0, _rlWin0, _ := welsiprt.ParseRateLimit("120/m")
 	//line features/orders/create.wsp:1
 	mux.HandleFunc("POST /api/v1/orders", instrument("POST", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestState()
+		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
 		_meta := _rs.Meta
 		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		if _rlErr := welsiprt.CheckRateLimit(w, r, rlStore, "POST /api/v1/orders", _rlLim0, _rlWin0, welsiprt.RateLimitKeyByIP(cfg.TrustedProxies)); _rlErr != nil {
@@ -71,7 +85,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 			errWriter(w, r, err)
 			return
 		}
-		out, err := ordersCreateUC.Execute(r.Context(), in)
+		out, err := deps.OrdersCreate.Execute(r.Context(), in)
 		if err != nil {
 			_meta.ApplyHeadersAndCookies(w)
 			errWriter(w, r, err)
@@ -82,7 +96,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 
 	//line features/orders/get.wsp:1
 	mux.HandleFunc("GET /api/v1/orders/{id}", instrument("GET", "/api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestState()
+		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
 		_meta := _rs.Meta
 		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersGetInput
@@ -91,7 +105,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 			errWriter(w, r, err)
 			return
 		}
-		out, err := ordersGetUC.Execute(r.Context(), in)
+		out, err := deps.OrdersGet.Execute(r.Context(), in)
 		if err != nil {
 			_meta.ApplyHeadersAndCookies(w)
 			errWriter(w, r, err)
@@ -102,7 +116,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 
 	//line features/orders/list.wsp:1
 	mux.HandleFunc("GET /api/v1/orders", instrument("GET", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestState()
+		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
 		_meta := _rs.Meta
 		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersListInput
@@ -111,7 +125,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 			errWriter(w, r, err)
 			return
 		}
-		out, err := ordersListUC.Execute(r.Context(), in)
+		out, err := deps.OrdersList.Execute(r.Context(), in)
 		if err != nil {
 			_meta.ApplyHeadersAndCookies(w)
 			errWriter(w, r, err)
@@ -120,5 +134,9 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 		_meta.WriteResponse(w, 200, out)
 	}))
 
-	return mux
+	var h http.Handler = mux
+	if cfg.JSONFallback {
+		h = welsiprt.JSONFallbackMiddleware(errWriter)(h)
+	}
+	return h
 }

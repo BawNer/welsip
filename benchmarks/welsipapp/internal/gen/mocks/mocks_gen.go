@@ -23,6 +23,23 @@ func (m *MockOrdersCreateUseCase) Execute(ctx context.Context, in ports.OrdersCr
 
 var _ ports.OrdersCreateUseCase = (*MockOrdersCreateUseCase)(nil)
 
+type MockOrdersGetAuthUseCase struct {
+	ExecuteFunc  func(ctx context.Context, in ports.OrdersGetAuthInput) (ports.OrdersGetAuthOutput, error)
+	ExecuteCalls int
+}
+
+func (m *MockOrdersGetAuthUseCase) Execute(ctx context.Context, in ports.OrdersGetAuthInput) (ports.OrdersGetAuthOutput, error) {
+	m.ExecuteCalls++
+	if m.ExecuteFunc != nil {
+		return m.ExecuteFunc(ctx, in)
+	}
+	var _z0 ports.OrdersGetAuthOutput
+	var _z1 error
+	return _z0, _z1
+}
+
+var _ ports.OrdersGetAuthUseCase = (*MockOrdersGetAuthUseCase)(nil)
+
 type MockOrdersGetUseCase struct {
 	ExecuteFunc  func(ctx context.Context, in ports.OrdersGetInput) (ports.OrdersGetOutput, error)
 	ExecuteCalls int

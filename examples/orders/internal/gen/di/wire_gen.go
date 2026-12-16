@@ -39,6 +39,8 @@ type appOptions struct {
 	basePath                 string
 	maxBodyBytes             int64
 	maxMultipartBytes        int64
+	pathParamError           welsiprt.PathParamErrorFunc
+	jsonFallback             bool
 	provOrdersRepo           ports.OrdersRepo
 	provTxManager            welsiprt.TxManager
 	provCacheStore           welsiprt.CacheStore
@@ -145,6 +147,18 @@ func WithMaxMultipartBytes(limit int64) AppOption {
 	}
 }
 
+func WithPathParamError(fn welsiprt.PathParamErrorFunc) AppOption {
+	return func(o *appOptions) {
+		o.pathParamError = fn
+	}
+}
+
+func WithJSONFallback() AppOption {
+	return func(o *appOptions) {
+		o.jsonFallback = true
+	}
+}
+
 func WithOrdersRepo(v ports.OrdersRepo) AppOption {
 	return func(o *appOptions) { o.provOrdersRepo = v }
 }
@@ -232,10 +246,16 @@ func BuildApp(opts ...AppOption) *App {
 		DisableInternalRoutes: cfg.disableInternalRoutes,
 		MaxBodyBytes:          cfg.maxBodyBytes,
 		MaxMultipartBytes:     cfg.maxMultipartBytes,
+		PathParamError:        cfg.pathParamError,
+		JSONFallback:          cfg.jsonFallback,
 	}
 	_ = httpCfg
 	rootMux := http.NewServeMux()
-	rootMux.Handle("/", httpstd.NewMuxWithConfig(httpCfg, ordersCreateUC, ordersGetUC, ordersListUC))
+	rootMux.Handle("/", httpstd.NewMuxWithDeps(httpCfg, httpstd.MuxDeps{
+		OrdersCreate: ordersCreateUC,
+		OrdersGet:    ordersGetUC,
+		OrdersList:   ordersListUC,
+	}))
 	rootMux.Handle("/rpc/", rpcadapter.NewMuxWithConfig(httpCfg, ordersCreateUC, ordersGetUC))
 	var baseHandler http.Handler = rootMux
 	if len(cfg.extraRoutes) > 0 {
@@ -245,6 +265,9 @@ func BuildApp(opts ...AppOption) *App {
 			extMux.Handle(er.pattern, er.handler)
 		}
 		baseHandler = extMux
+	}
+	if cfg.jsonFallback {
+		baseHandler = welsiprt.JSONFallbackMiddleware(cfg.errorWriter)(baseHandler)
 	}
 	if bp := strings.TrimRight(strings.TrimSpace(cfg.basePath), "/"); bp != "" && bp != "/" {
 		if !strings.HasPrefix(bp, "/") {

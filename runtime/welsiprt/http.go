@@ -1,13 +1,17 @@
 package welsiprt
 
 import (
+	"bufio"
+	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/mail"
 	"net/netip"
+	"reflect"
 	"sort"
 	"strings"
 )
@@ -128,6 +132,9 @@ func IsValidEmail(s string) bool {
 // ErrorWriter formats and writes an HTTP error response.
 type ErrorWriter func(w http.ResponseWriter, r *http.Request, err error)
 
+// PathParamErrorFunc maps a path parameter parse/conversion failure to a custom error (e.g. 404 ErrNotFound).
+type PathParamErrorFunc func(field, raw string, err error) error
+
 // HTTPMuxConfig configures runtime behavior of generated HTTP / RPC muxes.
 type HTTPMuxConfig struct {
 	ErrorWriter           ErrorWriter
@@ -138,6 +145,8 @@ type HTTPMuxConfig struct {
 	DisableInternalRoutes bool
 	MaxBodyBytes          int64
 	MaxMultipartBytes     int64
+	PathParamError        PathParamErrorFunc
+	JSONFallback          bool
 }
 
 type errorEnvelope struct {
@@ -297,4 +306,117 @@ func ParseMultipartFormWithLimit(w http.ResponseWriter, r *http.Request, maxMemo
 		return ErrInvalidMultipart.WithMessage("invalid multipart form: " + err.Error())
 	}
 	return nil
+}
+
+// MapPathParamError maps a path parameter binding error through fn when non-nil, or returns a ValidationError.
+func MapPathParamError(fn PathParamErrorFunc, field, raw string, err error, defaultMsg string) error {
+	if fn != nil {
+		return fn(field, raw, err)
+	}
+	msg := defaultMsg
+	if msg == "" {
+		if err != nil {
+			msg = "invalid value: " + err.Error()
+		} else {
+			msg = "invalid value"
+		}
+	}
+	return NewValidationError(field, msg)
+}
+
+// UnmarshalTextValue unmarshals raw into dst (which must implement encoding.TextUnmarshaler).
+func UnmarshalTextValue(dst any, raw string) error {
+	tu, ok := dst.(encoding.TextUnmarshaler)
+	if !ok {
+		return fmt.Errorf("type %T does not implement encoding.TextUnmarshaler", dst)
+	}
+	return tu.UnmarshalText([]byte(raw))
+}
+
+// UnmarshalTextPtr allocates a T value, unmarshals raw via encoding.TextUnmarshaler, and assigns *dst.
+func UnmarshalTextPtr[T any](dst **T, raw string) error {
+	var v T
+	tu, ok := any(&v).(encoding.TextUnmarshaler)
+	if !ok {
+		return fmt.Errorf("type %T does not implement encoding.TextUnmarshaler", &v)
+	}
+	if err := tu.UnmarshalText([]byte(raw)); err != nil {
+		return err
+	}
+	*dst = &v
+	return nil
+}
+
+// IsEmpty reports whether v is considered empty/zero (used for generated required validation on custom types).
+func IsEmpty[T any](v T) bool {
+	if z, ok := any(v).(interface{ IsZero() bool }); ok {
+		return z.IsZero()
+	}
+	rv := reflect.ValueOf(v)
+	return !rv.IsValid() || rv.IsZero()
+}
+
+// JSONFallbackMiddleware intercepts plain-text 404/405 responses (e.g. from http.ServeMux)
+// and formats them with errWriter (preserving headers like Allow on 405).
+func JSONFallbackMiddleware(errWriter ErrorWriter) func(http.Handler) http.Handler {
+	if errWriter == nil {
+		errWriter = DefaultErrorWriter
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fw := &jsonFallbackWriter{w: w, r: r, errWriter: errWriter}
+			next.ServeHTTP(fw, r)
+		})
+	}
+}
+
+type jsonFallbackWriter struct {
+	w          http.ResponseWriter
+	r          *http.Request
+	errWriter  ErrorWriter
+	suppressed bool
+}
+
+func (f *jsonFallbackWriter) Header() http.Header {
+	return f.w.Header()
+}
+
+func (f *jsonFallbackWriter) WriteHeader(code int) {
+	if (code == http.StatusNotFound || code == http.StatusMethodNotAllowed) &&
+		strings.HasPrefix(f.w.Header().Get("Content-Type"), "text/plain") {
+		f.suppressed = true
+		f.w.Header().Del("Content-Type")
+		f.w.Header().Del("X-Content-Type-Options")
+		err := ErrNotFound
+		if code == http.StatusMethodNotAllowed {
+			err = ErrMethodNotAllowed
+		}
+		f.errWriter(f.w, f.r, err)
+		return
+	}
+	f.w.WriteHeader(code)
+}
+
+func (f *jsonFallbackWriter) Write(p []byte) (int, error) {
+	if f.suppressed {
+		return len(p), nil
+	}
+	return f.w.Write(p)
+}
+
+func (f *jsonFallbackWriter) Unwrap() http.ResponseWriter {
+	return f.w
+}
+
+func (f *jsonFallbackWriter) Flush() {
+	if fl, ok := f.w.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+func (f *jsonFallbackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if hj, ok := f.w.(http.Hijacker); ok {
+		return hj.Hijack()
+	}
+	return nil, nil, http.ErrNotSupported
 }

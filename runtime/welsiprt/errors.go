@@ -5,6 +5,13 @@ import (
 	"net/http"
 )
 
+var (
+	// ErrNotFound indicates a missing route or resource (HTTP 404).
+	ErrNotFound = NewDomainError("NOT_FOUND", "resource not found", http.StatusNotFound)
+	// ErrMethodNotAllowed indicates an HTTP method not allowed for a matched route (HTTP 405).
+	ErrMethodNotAllowed = NewDomainError("METHOD_NOT_ALLOWED", "method not allowed", http.StatusMethodNotAllowed)
+)
+
 // DomainError represents a typed domain error mapped to an HTTP status code.
 type DomainError struct {
 	Code       string            `json:"code"`

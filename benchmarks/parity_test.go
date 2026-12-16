@@ -77,4 +77,34 @@ func TestHandlerParity(t *testing.T) {
 			}
 		})
 	}
+
+	// Auth route parity between nethttp and welsip
+	for _, fw := range []frameworkEntry{
+		{name: "nethttp", handler: nethttp.NewHandler()},
+		{name: "welsip", handler: welsipapp.NewHandler()},
+	} {
+		t.Run(fw.name+"_auth", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/orders/ord-42", nil)
+			rec := httptest.NewRecorder()
+			fw.handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("GET auth unauthenticated = %d, want 401", rec.Code)
+			}
+
+			req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/orders/ord-42", nil)
+			req.Header.Set("Authorization", "Bearer bench-token")
+			rec = httptest.NewRecorder()
+			fw.handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET auth status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+			}
+			var out types.GetOrderOutput
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Order == nil || out.Order.ID != "ord-42" || out.Order.UserID != "usr-42" {
+				t.Fatalf("unexpected auth output: %+v", out.Order)
+			}
+		})
+	}
 }

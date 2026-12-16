@@ -21,9 +21,16 @@ type SugarConfig struct {
 	Mapper      *bool `json:"mapper,omitempty"`
 }
 
-// LintConfig configures linter rule suppression in welsip.json.
+// LintConfig configures linter rule suppression and OpenAPI drift verification in welsip.json.
 type LintConfig struct {
-	Disable []string `json:"disable,omitempty"`
+	Disable       []string `json:"disable,omitempty"`
+	OpenAPI       string   `json:"openapi,omitempty"`
+	OpenAPIIgnore []string `json:"openapiIgnore,omitempty"`
+}
+
+// CodegenConfig configures code generation layout options in welsip.json.
+type CodegenConfig struct {
+	UseCaseLayout string `json:"usecaseLayout,omitempty"` // "per-feature" (default) or "grouped"
 }
 
 // Config represents welsip.json at the root of a welsip project.
@@ -37,6 +44,7 @@ type Config struct {
 	Providers   []ir.CustomProvider   `json:"providers"`
 	Middlewares []ir.CustomMiddleware `json:"middleware"`
 	Lint        LintConfig            `json:"lint,omitempty"`
+	Codegen     CodegenConfig         `json:"codegen,omitempty"`
 }
 
 // ResolveSugarOptions computes final sugar.Options from Config.Edition and Config.Sugar overrides.
@@ -95,6 +103,15 @@ func LoadConfig(projectDir string) (Config, error) {
 	}
 	if len(cfg.Plugins) == 0 {
 		cfg.Plugins = []string{"httpstd", "memstore", "openapi"}
+	}
+	layout := strings.TrimSpace(cfg.Codegen.UseCaseLayout)
+	switch layout {
+	case "", "per-feature":
+		cfg.Codegen.UseCaseLayout = "per-feature"
+	case "grouped":
+		cfg.Codegen.UseCaseLayout = "grouped"
+	default:
+		return Config{}, fmt.Errorf("%s: invalid codegen.usecaseLayout %q (want \"per-feature\" or \"grouped\")", cfgPath, cfg.Codegen.UseCaseLayout)
 	}
 	return cfg, nil
 }
