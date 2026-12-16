@@ -13,6 +13,7 @@ import (
 	"github.com/BawNer/gwan/pkg/plugin/memstore"
 	"github.com/BawNer/gwan/pkg/plugin/metrics"
 	"github.com/BawNer/gwan/pkg/plugin/openapi"
+	"github.com/BawNer/gwan/pkg/plugin/rpc"
 	"github.com/BawNer/gwan/pkg/plugin/sqlstore"
 	"github.com/BawNer/gwan/pkg/sfc"
 	"github.com/BawNer/gwan/pkg/sugar"
@@ -32,6 +33,7 @@ func DefaultRegistry() *plugin.Registry {
 	reg.Register(memstore.New())
 	reg.Register(openapi.New())
 	reg.Register(metrics.New())
+	reg.Register(rpc.New())
 	reg.Register(sqlstore.New())
 	return reg
 }
@@ -141,6 +143,12 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 					return nil, nil, nil, nil, err
 				}
 				feat.Route = rt
+			case "rpc":
+				rp, err := ir.ParseRPC(rel, blk, featName)
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				feat.RPC = rp
 			case "cron":
 				cr, err := ir.ParseCron(rel, blk)
 				if err != nil {

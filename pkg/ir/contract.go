@@ -209,6 +209,19 @@ func ParseSubscribe(file string, blk sfc.Block) (*SubscribeDef, error) {
 	return &SubscribeDef{Topic: topic, Line: blk.TagLine}, nil
 }
 
+// ParseRPC parses an <rpc service="OrdersService" method="CreateOrder" /> block.
+func ParseRPC(file string, blk sfc.Block, defaultMethod string) (*RPCDef, error) {
+	svc := strings.TrimSpace(blk.Attrs["service"])
+	if svc == "" {
+		return nil, fmt.Errorf("%s:%d: <rpc> requires service attribute", file, blk.TagLine)
+	}
+	method := strings.TrimSpace(blk.Attrs["method"])
+	if method == "" {
+		method = defaultMethod
+	}
+	return &RPCDef{Service: svc, Method: method, Line: blk.TagLine}, nil
+}
+
 // ParseStore parses a <store port="..." entity="..." key="..." /> block.
 func ParseStore(file string, blk sfc.Block) (StoreDef, error) {
 	port := strings.TrimSpace(blk.Attrs["port"])

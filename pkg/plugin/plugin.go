@@ -35,11 +35,13 @@ type DIProvider struct {
 
 // ServerMount describes an HTTP/transport mount contributed to di/wire_gen.go.
 type ServerMount struct {
-	VarName     string
-	ImportAlias string
-	ImportPath  string
-	NeedsAuth   bool
-	CallBuilder func(usecaseVars []string) string
+	VarName         string
+	ImportAlias     string
+	ImportPath      string
+	RoutePrefix     string // e.g. "/" or "/rpc/"
+	FeatureSelector string // "route" (default) or "rpc"
+	NeedsAuth       bool
+	CallBuilder     func(usecaseVars []string) string
 }
 
 // Output aggregates everything produced by a plugin.

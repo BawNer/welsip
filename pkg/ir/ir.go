@@ -71,6 +71,7 @@ type Feature struct {
 	FilePath      string
 	RelPath       string
 	Route         *Route
+	RPC           *RPCDef
 	Cron          *CronDef
 	Subscribe     *SubscribeDef
 	Contract      *Contract
@@ -107,6 +108,13 @@ type CronDef struct {
 type SubscribeDef struct {
 	Topic string
 	Line  int
+}
+
+// RPCDef represents <rpc service="OrdersService" method="CreateOrder" />.
+type RPCDef struct {
+	Service string
+	Method  string
+	Line    int
 }
 
 // Contract represents <contract> with input and output DTO fields.

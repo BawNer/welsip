@@ -663,6 +663,7 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 	}
 
 	var routedUCVars []string
+	var rpcUCVars []string
 	var workers []string
 	for _, f := range proj.Features {
 		if f.UseCase == nil {
@@ -701,6 +702,9 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		if f.Route != nil {
 			routedUCVars = append(routedUCVars, ucVar)
 		}
+		if f.RPC != nil {
+			rpcUCVars = append(rpcUCVars, ucVar)
+		}
 		if f.Subscribe != nil {
 			b.WriteString(fmt.Sprintf("\teventBus.Subscribe(%q, func(ctx context.Context, payload []byte) error {\n", f.Subscribe.Topic))
 			b.WriteString(fmt.Sprintf("\t\tvar in ports.%sInput\n", f.Name))
@@ -727,13 +731,31 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		}
 	}
 
-	handlerExpr := "http.NewServeMux()"
-	if len(mounts) > 0 {
-		handlerExpr = mounts[0].CallBuilder(routedUCVars)
+	selectVars := func(m plugin.ServerMount) []string {
+		if m.FeatureSelector == "rpc" {
+			return rpcUCVars
+		}
+		return routedUCVars
+	}
+
+	if len(mounts) == 1 {
+		b.WriteString(fmt.Sprintf("\trootHandler := %s\n", mounts[0].CallBuilder(selectVars(mounts[0]))))
+	} else if len(mounts) > 1 {
+		b.WriteString("\trootMux := http.NewServeMux()\n")
+		for _, m := range mounts {
+			prefix := m.RoutePrefix
+			if prefix == "" {
+				prefix = "/"
+			}
+			b.WriteString(fmt.Sprintf("\trootMux.Handle(%q, %s)\n", prefix, m.CallBuilder(selectVars(m))))
+		}
+		b.WriteString("\trootHandler := rootMux\n")
+	} else {
+		b.WriteString("\trootHandler := http.NewServeMux()\n")
 	}
 
 	b.WriteString("\treturn &App{\n")
-	b.WriteString(fmt.Sprintf("\t\tHandler: %s,\n", handlerExpr))
+	b.WriteString("\t\tHandler: rootHandler,\n")
 	b.WriteString("\t\tStartWorkers: func(ctx context.Context) {\n")
 	for _, wVar := range workers {
 		b.WriteString(fmt.Sprintf("\t\t\tgo %s.Start(ctx)\n", wVar))

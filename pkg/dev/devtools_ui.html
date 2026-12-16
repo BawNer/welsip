@@ -368,6 +368,7 @@
       `<div class="card-sub">${esc(f.file)}</div>` +
       (f.cron ? `<span class="pill dec">cron(${esc(f.cron)})</span>` : '') +
       (f.subscribe ? `<span class="pill dec">sub(${esc(f.subscribe)})</span>` : '') +
+      (f.rpc ? `<span class="pill">rpc(${esc(f.rpc)})</span>` : '') +
       (f.decorators || []).map(d => `<span class="pill dec">@${esc(d.name)}${d.arg ? '('+esc(d.arg)+')' : ''}</span>`).join('') +
       (f.injects || []).map(i => `<span class="pill">inject ${esc(i.varName)}: ${esc(i.type)}</span>`).join('') +
       `</div>`

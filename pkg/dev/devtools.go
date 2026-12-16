@@ -71,6 +71,7 @@ type dtFeature struct {
 	Name        string        `json:"name"`
 	File        string        `json:"file"`
 	Route       *dtRoute      `json:"route,omitempty"`
+	RPC         string        `json:"rpc,omitempty"`
 	Cron        string        `json:"cron,omitempty"`
 	Subscribe   string        `json:"subscribe,omitempty"`
 	InputFields []dtField     `json:"inputFields,omitempty"`
@@ -214,6 +215,9 @@ func (d *DevTools) populateProjectLocked(proj *ir.Project) {
 				Auth:      feat.Route.Auth,
 				RateLimit: feat.Route.RateLimit,
 			}
+		}
+		if feat.RPC != nil {
+			df.RPC = feat.RPC.Service + "." + feat.RPC.Method
 		}
 		if feat.Cron != nil {
 			df.Cron = feat.Cron.Every

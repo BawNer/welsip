@@ -37,6 +37,9 @@ Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional defa
 ### `<cron every="1m" />` and `<subscribe topic="order.created" />`
 Self-closing tags that wire a feature's `<usecase>` into a background `gwanrt.CronWorker` or `gwanrt.EventBus` subscription.
 
+### `<rpc service="OrdersService" method="CreateOrder" />`
+Self-closing block handled by the `rpc` plugin. Generates Protobuf v3 schema (`api/proto/<module>.proto`) and an HTTP/JSON RPC adapter mounted at `/rpc/<module>.v1.<Service>/<Method>` sharing the same `<usecase>`.
+
 ### `<contract>`
 Declares `input { ... }` and `output { ... }` DTO structs with compile-time annotations:
 - `@validate("required")`, `@validate("min=1")` — zero-reflection validation generated into `Input.Validate() error`

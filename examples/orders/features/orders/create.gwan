@@ -1,4 +1,5 @@
 <route method="POST" path="/api/v1/orders" status="201" rateLimit="120/m" />
+<rpc service="OrdersService" method="CreateOrder" />
 
 <store port="OrdersRepo" entity="domain.Order" key="ID" />
 

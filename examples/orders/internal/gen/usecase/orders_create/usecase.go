@@ -43,7 +43,7 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 	return out, nil
 }
 
-//line features/orders/create.gwan:20
+//line features/orders/create.gwan:21
 // gwan:inject orders
 // gwan:inject bus
 
@@ -69,14 +69,14 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	_s0_1 := gwanrt.Group2(_g0, computeShipping, _g0.Ctx(), len(validItems))
 	if _gerr0 := _g0.Wait(); _gerr0 != nil {
 		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/create.gwan:28: %w", _gerr0)
+		return _z0_0, fmt.Errorf("features/orders/create.gwan:29: %w", _gerr0)
 	}
 	_, shipping := _s0_0.Val(), _s0_1.Val()
 
 	_t0_0, _err0 := domain.NewOrder(in.UserID, validItems)
 	if _err0 != nil {
 		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/create.gwan:44: %w", _err0)
+		return _z0_0, fmt.Errorf("features/orders/create.gwan:45: %w", _err0)
 	}
 	order := _t0_0
 	order.Total += shipping
@@ -84,13 +84,13 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 
 	if _err1 := orders.Save(ctx, order); _err1 != nil {
 		var _z1_0 Output
-		return _z1_0, fmt.Errorf("features/orders/create.gwan:53: %w", _err1)
+		return _z1_0, fmt.Errorf("features/orders/create.gwan:54: %w", _err1)
 	}
 
 	out := Output{OrderID: order.ID, Total: order.Total, Status: order.Status}
 	if _err2 := bus.Publish(ctx, "order.created", out); _err2 != nil {
 		var _z2_0 Output
-		return _z2_0, fmt.Errorf("features/orders/create.gwan:59: %w", _err2)
+		return _z2_0, fmt.Errorf("features/orders/create.gwan:60: %w", _err2)
 	}
 
 	return out, nil

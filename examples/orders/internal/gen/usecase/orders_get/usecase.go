@@ -55,7 +55,7 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 	return out, nil
 }
 
-//line features/orders/get.gwan:14
+//line features/orders/get.gwan:15
 // gwan:inject orders
 
 // gwan:decorator @cache
@@ -67,7 +67,7 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	_t0_0, _err0 := orders.GetByID(ctx, in.ID)
 	if _err0 != nil {
 		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/get.gwan:19: %w", _err0)
+		return _z0_0, fmt.Errorf("features/orders/get.gwan:20: %w", _err0)
 	}
 	order := _t0_0
 	if order == nil {

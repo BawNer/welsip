@@ -9,6 +9,7 @@ import (
 	"net/http"
 	httpstd "orders/internal/gen/adapters/httpstd"
 	memstore "orders/internal/gen/adapters/memstore"
+	rpcadapter "orders/internal/gen/adapters/rpc"
 	"orders/internal/gen/ports"
 	uc_orders_create "orders/internal/gen/usecase/orders_create"
 	uc_orders_get "orders/internal/gen/usecase/orders_get"
@@ -47,8 +48,12 @@ func BuildApp() *App {
 		}
 		return nil
 	})
+	rootMux := http.NewServeMux()
+	rootMux.Handle("/", httpstd.NewMux(ordersCreateUC, ordersGetUC, ordersListUC))
+	rootMux.Handle("/rpc/", rpcadapter.NewMux(ordersCreateUC, ordersGetUC))
+	rootHandler := rootMux
 	return &App{
-		Handler: httpstd.NewMux(ordersCreateUC, ordersGetUC, ordersListUC),
+		Handler: rootHandler,
 		StartWorkers: func(ctx context.Context) {
 		},
 	}

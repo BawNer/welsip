@@ -203,10 +203,12 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 	})
 
 	out.ServerMounts = append(out.ServerMounts, plugin.ServerMount{
-		VarName:     "handler",
-		ImportAlias: "httpstd",
-		ImportPath:  httpImport,
-		NeedsAuth:   needsAuth,
+		VarName:         "handler",
+		ImportAlias:     "httpstd",
+		ImportPath:      httpImport,
+		RoutePrefix:     "/",
+		FeatureSelector: "route",
+		NeedsAuth:       needsAuth,
 		CallBuilder: func(usecaseVars []string) string {
 			args := append([]string(nil), usecaseVars...)
 			if needsAuth {
