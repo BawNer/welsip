@@ -32,7 +32,8 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 	mux := http.NewServeMux()
 	if !cfg.DisableInternalRoutes {
 		mux.HandleFunc("GET /_welsip/health", func(w http.ResponseWriter, r *http.Request) {
-			welsiprt.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
 		})
 		mux.HandleFunc("GET /_welsip/live", welsiprt.DefaultHealth.LiveHandler())
 		mux.HandleFunc("GET /_welsip/ready", welsiprt.DefaultHealth.ReadyHandler())
@@ -52,9 +53,6 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 
 	//line features/orders/create.wsp:1
 	mux.HandleFunc("POST /api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
-		_meta := _rs.Meta
-		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersCreateInput
 		if err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {
 			errWriter(w, r, err)
@@ -66,18 +64,14 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 		}
 		out, err := deps.OrdersCreate.Execute(r.Context(), in)
 		if err != nil {
-			_meta.ApplyHeadersAndCookies(w)
 			errWriter(w, r, err)
 			return
 		}
-		_meta.WriteResponse(w, 201, out)
+		welsiprt.WriteJSON(w, 201, out)
 	})
 
 	//line features/orders/get.wsp:1
 	mux.HandleFunc("GET /api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
-		_meta := _rs.Meta
-		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersGetInput
 		in.ID = r.PathValue("id")
 		if err := in.Validate(); err != nil {
@@ -86,16 +80,15 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 		}
 		out, err := deps.OrdersGet.Execute(r.Context(), in)
 		if err != nil {
-			_meta.ApplyHeadersAndCookies(w)
 			errWriter(w, r, err)
 			return
 		}
-		_meta.WriteResponse(w, 200, out)
+		welsiprt.WriteJSON(w, 200, out)
 	})
 
 	//line features/orders/get_auth.wsp:1
 	mux.HandleFunc("GET /api/v1/auth/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
+		_rs := welsiprt.NewRequestStateForConfig(r, cfg.TrustedProxies, cfg.BackgroundPool)
 		_meta := _rs.Meta
 		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		_claims, _authErr := deps.Auth.Authenticate(r)
@@ -112,7 +105,7 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 		_rs.SetClaims(_claims)
 		var in ports.OrdersGetAuthInput
 		in.ID = r.PathValue("id")
-		in.UserID = welsiprt.ClaimField(r.Context(), "sub")
+		in.UserID = _claims.Subject
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return
@@ -124,6 +117,7 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 			return
 		}
 		_meta.WriteResponse(w, 200, out)
+		_rs.RunAfterHooks(r.Context(), "GET /api/v1/auth/orders/{id}")
 	})
 
 	var h http.Handler = mux

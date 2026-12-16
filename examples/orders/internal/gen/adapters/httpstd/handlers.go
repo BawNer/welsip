@@ -50,7 +50,8 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 	mux := http.NewServeMux()
 	if !cfg.DisableInternalRoutes {
 		mux.HandleFunc("GET /_welsip/health", func(w http.ResponseWriter, r *http.Request) {
-			welsiprt.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
 		})
 		mux.HandleFunc("GET /_welsip/live", welsiprt.DefaultHealth.LiveHandler())
 		mux.HandleFunc("GET /_welsip/ready", welsiprt.DefaultHealth.ReadyHandler())
@@ -68,7 +69,7 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 	_rlLim0, _rlWin0, _ := welsiprt.ParseRateLimit("120/m")
 	//line features/orders/create.wsp:1
 	mux.HandleFunc("POST /api/v1/orders", instrument("POST", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
+		_rs := welsiprt.NewRequestStateForConfig(r, cfg.TrustedProxies, cfg.BackgroundPool)
 		_meta := _rs.Meta
 		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		if _rlErr := welsiprt.CheckRateLimit(w, r, rlStore, "POST /api/v1/orders", _rlLim0, _rlWin0, welsiprt.RateLimitKeyByIP(cfg.TrustedProxies)); _rlErr != nil {
@@ -92,11 +93,12 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 			return
 		}
 		_meta.WriteResponse(w, 201, out)
+		_rs.RunAfterHooks(r.Context(), "POST /api/v1/orders")
 	}))
 
 	//line features/orders/get.wsp:1
 	mux.HandleFunc("GET /api/v1/orders/{id}", instrument("GET", "/api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
+		_rs := welsiprt.NewRequestStateForConfig(r, cfg.TrustedProxies, cfg.BackgroundPool)
 		_meta := _rs.Meta
 		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersGetInput
@@ -112,11 +114,12 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 			return
 		}
 		_meta.WriteResponse(w, 200, out)
+		_rs.RunAfterHooks(r.Context(), "GET /api/v1/orders/{id}")
 	}))
 
 	//line features/orders/list.wsp:1
 	mux.HandleFunc("GET /api/v1/orders", instrument("GET", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
+		_rs := welsiprt.NewRequestStateForConfig(r, cfg.TrustedProxies, cfg.BackgroundPool)
 		_meta := _rs.Meta
 		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersListInput
@@ -132,6 +135,7 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 			return
 		}
 		_meta.WriteResponse(w, 200, out)
+		_rs.RunAfterHooks(r.Context(), "GET /api/v1/orders")
 	}))
 
 	var h http.Handler = mux

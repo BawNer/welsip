@@ -106,10 +106,23 @@ func ClaimField(ctx context.Context, key string) string {
 	if key == "sub" || key == "subject" {
 		return c.Subject
 	}
-	if key == "role" && len(c.Roles) > 0 {
+	if key == "role" {
+		return FirstClaimRole(c)
+	}
+	return ClaimRawField(c, key)
+}
+
+// FirstClaimRole returns c.Roles[0] when present, avoiding context lookups when c is already in hand.
+func FirstClaimRole(c *Claims) string {
+	if c != nil && len(c.Roles) > 0 {
 		return c.Roles[0]
 	}
-	if c.Raw != nil {
+	return ""
+}
+
+// ClaimRawField returns c.Raw[key] when present, avoiding context lookups when c is already in hand.
+func ClaimRawField(c *Claims, key string) string {
+	if c != nil && c.Raw != nil {
 		return c.Raw[key]
 	}
 	return ""

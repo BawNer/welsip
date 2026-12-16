@@ -19,26 +19,26 @@ type OrdersCreateInput struct {
 
 func (in OrdersCreateInput) Validate() error {
 	var _issues []welsiprt.ValidationIssue
-	if strings.TrimSpace(in.UserID) == "" {
+	if _s := strings.TrimSpace(in.UserID); _s == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "required", Param: "", Message: "is required"})
-	} else if utf8.RuneCountInString(strings.TrimSpace(in.UserID)) < 3 {
+	} else if _n := utf8.RuneCountInString(_s); _n < 3 {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "min", Param: "3", Message: "length must be at least 3"})
-	} else if utf8.RuneCountInString(strings.TrimSpace(in.UserID)) > 64 {
+	} else if _n > 64 {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "max", Param: "64", Message: "length must be at most 64"})
 	}
-	if strings.TrimSpace(in.Email) == "" {
+	if _s := strings.TrimSpace(in.Email); _s == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "email", Rule: "required", Param: "", Message: "is required"})
-	} else if strings.TrimSpace(in.Email) != "" && !welsiprt.IsValidEmail(strings.TrimSpace(in.Email)) {
+	} else if !welsiprt.IsValidEmail(_s) {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "email", Rule: "email", Param: "", Message: "must be a valid email address"})
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(in.Coupon)) > 32 {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "coupon", Rule: "max", Param: "32", Message: "length must be at most 32"})
 	}
-	if strings.TrimSpace(in.Status) == "" {
+	if _s := strings.TrimSpace(in.Status); _s == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "status", Rule: "required", Param: "", Message: "is required"})
-	} else if utf8.RuneCountInString(strings.TrimSpace(in.Status)) < 2 {
+	} else if _n := utf8.RuneCountInString(_s); _n < 2 {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "status", Rule: "min", Param: "2", Message: "length must be at least 2"})
-	} else if utf8.RuneCountInString(strings.TrimSpace(in.Status)) > 20 {
+	} else if _n > 20 {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "status", Rule: "max", Param: "20", Message: "length must be at most 20"})
 	}
 	if len(in.Items) < 1 {
@@ -54,6 +54,16 @@ type OrdersCreateOutput struct {
 	OrderID string `json:"order_id"`
 	Total   int64  `json:"total"`
 	Status  string `json:"status"`
+}
+
+func (v OrdersCreateOutput) AppendJSON(dst []byte) []byte {
+	dst = append(dst, "{\"order_id\":"...)
+	dst = welsiprt.AppendJSONString(dst, v.OrderID)
+	dst = append(dst, ",\"total\":"...)
+	dst = welsiprt.AppendJSONInt(dst, v.Total)
+	dst = append(dst, ",\"status\":"...)
+	dst = welsiprt.AppendJSONString(dst, v.Status)
+	return append(dst, '}')
 }
 
 type OrdersCreateUseCase interface {
@@ -79,6 +89,16 @@ type OrdersGetOutput struct {
 	Order *domain.Order `json:"order"`
 }
 
+func (v OrdersGetOutput) AppendJSON(dst []byte) []byte {
+	dst = append(dst, "{\"order\":"...)
+	if v.Order == nil {
+		dst = append(dst, "null"...)
+	} else {
+		dst = v.Order.AppendJSON(dst)
+	}
+	return append(dst, '}')
+}
+
 type OrdersGetUseCase interface {
 	Execute(ctx context.Context, in OrdersGetInput) (OrdersGetOutput, error)
 }
@@ -101,6 +121,16 @@ func (in OrdersGetAuthInput) Validate() error {
 
 type OrdersGetAuthOutput struct {
 	Order *domain.Order `json:"order"`
+}
+
+func (v OrdersGetAuthOutput) AppendJSON(dst []byte) []byte {
+	dst = append(dst, "{\"order\":"...)
+	if v.Order == nil {
+		dst = append(dst, "null"...)
+	} else {
+		dst = v.Order.AppendJSON(dst)
+	}
+	return append(dst, '}')
 }
 
 type OrdersGetAuthUseCase interface {

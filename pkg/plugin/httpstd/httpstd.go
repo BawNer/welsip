@@ -145,7 +145,8 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 	b.WriteString("\tmux := http.NewServeMux()\n")
 	b.WriteString("\tif !cfg.DisableInternalRoutes {\n")
 	b.WriteString("\t\tmux.HandleFunc(\"GET /_welsip/health\", func(w http.ResponseWriter, r *http.Request) {\n")
-	b.WriteString("\t\t\twelsiprt.WriteJSON(w, http.StatusOK, map[string]string{\"status\": \"ok\"})\n")
+	b.WriteString("\t\t\tw.Header().Set(\"Content-Type\", \"application/json; charset=utf-8\")\n")
+	b.WriteString("\t\t\t_, _ = w.Write([]byte(\"{\\\"status\\\":\\\"ok\\\"}\\n\"))\n")
 	b.WriteString("\t\t})\n")
 	b.WriteString("\t\tmux.HandleFunc(\"GET /_welsip/live\", welsiprt.DefaultHealth.LiveHandler())\n")
 	b.WriteString("\t\tmux.HandleFunc(\"GET /_welsip/ready\", welsiprt.DefaultHealth.ReadyHandler())\n")
@@ -180,14 +181,19 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		} else {
 			b.WriteString(fmt.Sprintf("\tmux.HandleFunc(%q, %s", pattern, handlerFn))
 		}
-		b.WriteString("\t\t_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)\n")
-		b.WriteString("\t\t_meta := _rs.Meta\n")
-		b.WriteString("\t\tr = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))\n")
+		needsRS := routeNeedsRequestState(f)
+		if needsRS {
+			b.WriteString("\t\t_rs := welsiprt.NewRequestStateForConfig(r, cfg.TrustedProxies, cfg.BackgroundPool)\n")
+			b.WriteString("\t\t_meta := _rs.Meta\n")
+			b.WriteString("\t\tr = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))\n")
+		}
 
 		isUserRL := f.Route.RateLimitBy == "user" || f.Route.RateLimitBy == "user_or_ip"
 		if f.Route.RateLimit != "" && !isUserRL {
 			b.WriteString(fmt.Sprintf("\t\tif _rlErr := welsiprt.CheckRateLimit(w, r, rlStore, %q, _rlLim%d, _rlWin%d, welsiprt.RateLimitKeyByIP(cfg.TrustedProxies)); _rlErr != nil {\n", pattern, idx, idx))
-			b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+			if needsRS {
+				b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+			}
 			b.WriteString("\t\t\terrWriter(w, r, _rlErr)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
@@ -195,16 +201,22 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		if f.Route.Auth != "" {
 			b.WriteString("\t\t_claims, _authErr := deps.Auth.Authenticate(r)\n")
 			b.WriteString("\t\tif _authErr != nil {\n")
-			b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+			if needsRS {
+				b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+			}
 			b.WriteString("\t\t\tauthErrWriter(w, r, _authErr)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
 			b.WriteString(fmt.Sprintf("\t\tif _roleErr := authorizer.Authorize(r.Context(), _claims, %q, r); _roleErr != nil {\n", f.Route.Auth))
-			b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+			if needsRS {
+				b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+			}
 			b.WriteString("\t\t\terrWriter(w, r, _roleErr)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
-			b.WriteString("\t\t_rs.SetClaims(_claims)\n")
+			if needsRS {
+				b.WriteString("\t\t_rs.SetClaims(_claims)\n")
+			}
 		}
 		if f.Route.RateLimit != "" && isUserRL {
 			keyFn := "welsiprt.RateLimitKeyByUserOrIP(cfg.TrustedProxies)"
@@ -212,7 +224,9 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 				keyFn = "welsiprt.RateLimitKeyByUser(cfg.TrustedProxies)"
 			}
 			b.WriteString(fmt.Sprintf("\t\tif _rlErr := welsiprt.CheckRateLimit(w, r, rlStore, %q, _rlLim%d, _rlWin%d, %s); _rlErr != nil {\n", pattern, idx, idx, keyFn))
-			b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+			if needsRS {
+				b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+			}
 			b.WriteString("\t\t\terrWriter(w, r, _rlErr)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
@@ -293,14 +307,21 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 
 		b.WriteString(fmt.Sprintf("\t\tout, err := %s.Execute(r.Context(), in)\n", ucExpr))
 		b.WriteString("\t\tif err != nil {\n")
-		b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+		if needsRS {
+			b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+		}
 		b.WriteString("\t\t\terrWriter(w, r, err)\n")
 		b.WriteString("\t\t\treturn\n")
 		b.WriteString("\t\t}\n")
 		if f.Contract != nil && strings.HasPrefix(strings.TrimSpace(f.Contract.OutputType), "[]") {
 			b.WriteString(fmt.Sprintf("\t\tif out == nil {\n\t\t\tout = ports.%sOutput{}\n\t\t}\n", f.Name))
 		}
-		b.WriteString(fmt.Sprintf("\t\t_meta.WriteResponse(w, %d, out)\n", f.Route.Status))
+		if needsRS {
+			b.WriteString(fmt.Sprintf("\t\t_meta.WriteResponse(w, %d, out)\n", f.Route.Status))
+			b.WriteString(fmt.Sprintf("\t\t_rs.RunAfterHooks(r.Context(), %q)\n", pattern))
+		} else {
+			b.WriteString(fmt.Sprintf("\t\twelsiprt.WriteJSON(w, %d, out)\n", f.Route.Status))
+		}
 		if hasMetrics {
 			b.WriteString("\t}))\n\n")
 		} else {
@@ -358,6 +379,32 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 	return out, nil
 }
 
+func routeNeedsRequestState(f ir.Feature) bool {
+	if f.Route == nil {
+		return false
+	}
+	if f.Route.Auth != "" || f.Route.RateLimit != "" || f.Route.Response == "stream" {
+		return true
+	}
+	switch f.Route.Meta {
+	case "none":
+		return false
+	case "always":
+		return true
+	}
+	if f.UseCase != nil {
+		if len(f.Injects) > 0 || strings.Contains(f.DesugaredUC, "welsiprt.") {
+			return true
+		}
+	}
+	for _, d := range f.Decorators {
+		if d.Name == "cache" {
+			return true
+		}
+	}
+	return false
+}
+
 func isMultipartRoute(f ir.Feature) bool {
 	if f.Route != nil && f.Route.Content == "multipart" {
 		return true
@@ -391,7 +438,18 @@ func emitFromBinding(fld ir.Field, idx int, hasRouteAuth bool) string {
 	case "header":
 		expr = fmt.Sprintf("r.Header.Get(%q)", key)
 	case "auth":
-		expr = fmt.Sprintf("welsiprt.ClaimField(r.Context(), %q)", key)
+		if hasRouteAuth {
+			switch key {
+			case "sub", "subject":
+				expr = "_claims.Subject"
+			case "role":
+				expr = "welsiprt.FirstClaimRole(_claims)"
+			default:
+				expr = fmt.Sprintf("welsiprt.ClaimRawField(_claims, %q)", key)
+			}
+		} else {
+			expr = fmt.Sprintf("welsiprt.ClaimField(r.Context(), %q)", key)
+		}
 	case "form":
 		expr = fmt.Sprintf("r.FormValue(%q)", key)
 	default:

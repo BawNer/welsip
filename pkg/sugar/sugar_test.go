@@ -161,3 +161,23 @@ func TestTypeAwareSugarCtxFusedMapAndMapper(t *testing.T) {
 	}
 	assertValidGoFuncBody(t, res.Code)
 }
+
+func TestFilterReduceFusion(t *testing.T) {
+	src := `
+  func Execute(items []Item) int64 {
+    total := items.filter(it => it.Qty > 0).reduce(int64(0), (acc, it) => acc + it.Price*int64(it.Qty))
+    return total
+  }
+`
+	res, err := DesugarArrow(src)
+	if err != nil {
+		t.Fatalf("DesugarArrow failed: %v", err)
+	}
+	if strings.Contains(res, "[:0:0]") || strings.Contains(res, "_fOut") {
+		t.Fatalf("expected fused filter+reduce without intermediate slice allocation, got:\n%s", res)
+	}
+	if !strings.Contains(res, "_frAcc0 := int64(0)") || !strings.Contains(res, "total := _frAcc0") {
+		t.Fatalf("expected _frAcc0 accumulator loop, got:\n%s", res)
+	}
+	assertValidGoFuncBody(t, res)
+}

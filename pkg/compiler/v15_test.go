@@ -126,9 +126,12 @@ type Guild struct {
 	}
 	handlersSrc := string(handlersBytes)
 
-	// Verify single WithContext optimization (exactly 4 routes -> 4 WithRequestState calls, zero WithResponseMeta/WithClaims)
-	if got := strings.Count(handlersSrc, "r.WithContext("); got != 4 {
-		t.Fatalf("expected exactly 4 r.WithContext calls across 4 routes, got %d:\n%s", got, handlersSrc)
+	// Verify single WithContext on stateful auth route and zero RequestState/r.WithContext on stateless routes.
+	if got := strings.Count(handlersSrc, "r.WithContext("); got != 1 {
+		t.Fatalf("expected exactly 1 r.WithContext call (only on auth route) across 4 routes, got %d:\n%s", got, handlersSrc)
+	}
+	if strings.Contains(handlersSrc, "WithResponseMeta(") || strings.Contains(handlersSrc, "WithClaims(") {
+		t.Fatalf("expected no separate WithResponseMeta/WithClaims calls in handlers.go")
 	}
 	if strings.Contains(handlersSrc, "interface{ Normalize() }") {
 		t.Fatalf("expected no runtime interface{ Normalize() } assertion in handlers.go")

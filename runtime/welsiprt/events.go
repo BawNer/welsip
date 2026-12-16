@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// EventHandler processes an event payload for a subscribed topic.
+type EventHandler func(ctx context.Context, payload []byte) error
 
 // EventBus is a topic-based pub/sub interface for <subscribe> handlers.
 type EventBus interface {
@@ -14,37 +18,59 @@ type EventBus interface {
 	Subscribe(topic string, fn func(ctx context.Context, payload []byte) error)
 }
 
-// MemoryEventBus is an in-process JSON EventBus suitable for single-node deployments and tests.
+// MemoryEventBus is an in-process JSON EventBus using lock-free Copy-on-Write snapshots
+// so Publish never acquires locks on the hot path.
 type MemoryEventBus struct {
-	mu   sync.RWMutex
-	subs map[string][]func(ctx context.Context, payload []byte) error
+	writeMu sync.Mutex
+	subs    atomic.Pointer[map[string][]EventHandler]
 }
 
 // NewMemoryEventBus constructs a MemoryEventBus.
 func NewMemoryEventBus() *MemoryEventBus {
-	return &MemoryEventBus{
-		subs: make(map[string][]func(ctx context.Context, payload []byte) error),
-	}
+	b := &MemoryEventBus{}
+	empty := make(map[string][]EventHandler)
+	b.subs.Store(&empty)
+	return b
 }
 
 func (b *MemoryEventBus) Subscribe(topic string, fn func(ctx context.Context, payload []byte) error) {
-	b.mu.Lock()
-	b.subs[topic] = append(b.subs[topic], fn)
-	b.mu.Unlock()
+	b.writeMu.Lock()
+	defer b.writeMu.Unlock()
+
+	cur := b.subs.Load()
+	var next map[string][]EventHandler
+	if cur != nil {
+		next = make(map[string][]EventHandler, len(*cur)+1)
+		for k, hs := range *cur {
+			next[k] = hs
+		}
+	} else {
+		next = make(map[string][]EventHandler, 1)
+	}
+	existing := next[topic]
+	copied := make([]EventHandler, len(existing)+1)
+	copy(copied, existing)
+	copied[len(existing)] = fn
+	next[topic] = copied
+	b.subs.Store(&next)
 }
 
 func (b *MemoryEventBus) Publish(ctx context.Context, topic string, payload any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	mPtr := b.subs.Load()
+	if mPtr == nil {
+		return nil
+	}
+	handlers := (*mPtr)[topic]
+	if len(handlers) == 0 {
+		return nil
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	b.mu.RLock()
-	handlers := append([]func(context.Context, []byte) error(nil), b.subs[topic]...)
-	b.mu.RUnlock()
-
 	for _, h := range handlers {
 		if err := h(ctx, raw); err != nil {
 			return err

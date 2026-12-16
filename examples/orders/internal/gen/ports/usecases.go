@@ -34,6 +34,16 @@ type OrdersCreateOutput struct {
 	Status  string `json:"status"`
 }
 
+func (v OrdersCreateOutput) AppendJSON(dst []byte) []byte {
+	dst = append(dst, "{\"order_id\":"...)
+	dst = welsiprt.AppendJSONString(dst, v.OrderID)
+	dst = append(dst, ",\"total\":"...)
+	dst = welsiprt.AppendJSONInt(dst, v.Total)
+	dst = append(dst, ",\"status\":"...)
+	dst = welsiprt.AppendJSONString(dst, v.Status)
+	return append(dst, '}')
+}
+
 type OrdersCreateUseCase interface {
 	Execute(ctx context.Context, in OrdersCreateInput) (OrdersCreateOutput, error)
 }
@@ -57,6 +67,16 @@ type OrdersGetOutput struct {
 	Order *domain.Order `json:"order"`
 }
 
+func (v OrdersGetOutput) AppendJSON(dst []byte) []byte {
+	dst = append(dst, "{\"order\":"...)
+	if v.Order == nil {
+		dst = append(dst, "null"...)
+	} else {
+		dst = v.Order.AppendJSON(dst)
+	}
+	return append(dst, '}')
+}
+
 type OrdersGetUseCase interface {
 	Execute(ctx context.Context, in OrdersGetInput) (OrdersGetOutput, error)
 }
@@ -74,6 +94,29 @@ type OrdersListOutput struct {
 	Count  int             `json:"count"`
 }
 
+func (v OrdersListOutput) AppendJSON(dst []byte) []byte {
+	dst = append(dst, "{\"orders\":"...)
+	if v.Orders == nil {
+		dst = append(dst, "null"...)
+	} else {
+		dst = append(dst, '[')
+		for _i, _el := range v.Orders {
+			if _i > 0 {
+				dst = append(dst, ',')
+			}
+			if _el == nil {
+				dst = append(dst, "null"...)
+			} else {
+				dst = _el.AppendJSON(dst)
+			}
+		}
+		dst = append(dst, ']')
+	}
+	dst = append(dst, ",\"count\":"...)
+	dst = welsiprt.AppendJSONInt(dst, int64(v.Count))
+	return append(dst, '}')
+}
+
 type OrdersListUseCase interface {
 	Execute(ctx context.Context, in OrdersListInput) (OrdersListOutput, error)
 }
@@ -89,6 +132,10 @@ func (in OrdersOnCreatedInput) Validate() error {
 }
 
 type OrdersOnCreatedOutput struct {
+}
+
+func (v OrdersOnCreatedOutput) AppendJSON(dst []byte) []byte {
+	return append(dst, "{}"...)
 }
 
 type OrdersOnCreatedUseCase interface {

@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"time"
 )
 
 type extraRoute struct {
@@ -36,6 +37,7 @@ type appOptions struct {
 	maxMultipartBytes        int64
 	pathParamError           welsiprt.PathParamErrorFunc
 	jsonFallback             bool
+	backgroundPool           *welsiprt.BackgroundPool
 	provAuthenticator        welsiprt.Authenticator
 }
 
@@ -151,6 +153,12 @@ func WithJSONFallback() AppOption {
 	}
 }
 
+func WithBackgroundPool(p *welsiprt.BackgroundPool) AppOption {
+	return func(o *appOptions) {
+		o.backgroundPool = p
+	}
+}
+
 func WithAuthenticator(v welsiprt.Authenticator) AppOption {
 	return func(o *appOptions) { o.provAuthenticator = v }
 }
@@ -171,6 +179,10 @@ func BuildApp(opts ...AppOption) *App {
 		if opt != nil {
 			opt(cfg)
 		}
+	}
+	bgPool := cfg.backgroundPool
+	if bgPool == nil {
+		bgPool = welsiprt.NewBackgroundPool(welsiprt.BackgroundPoolConfig{})
 	}
 	var authenticator welsiprt.Authenticator
 	if cfg.provAuthenticator != nil {
@@ -197,6 +209,7 @@ func BuildApp(opts ...AppOption) *App {
 		MaxMultipartBytes:     cfg.maxMultipartBytes,
 		PathParamError:        cfg.pathParamError,
 		JSONFallback:          cfg.jsonFallback,
+		BackgroundPool:        bgPool,
 	}
 	_ = httpCfg
 	var baseHandler http.Handler = httpstd.NewMuxWithDeps(httpCfg, httpstd.MuxDeps{
@@ -243,6 +256,9 @@ func BuildApp(opts ...AppOption) *App {
 	return &App{
 		Handler: finalHandler,
 		StartWorkers: func(ctx context.Context) {
+			if rls, ok := cfg.rateLimitStore.(*welsiprt.MemoryRateLimitStore); ok {
+				rls.StartCleanup(ctx, time.Minute)
+			}
 		},
 		Close: func(ctx context.Context) error {
 			var firstErr error
@@ -250,6 +266,9 @@ func BuildApp(opts ...AppOption) *App {
 				if err := cfg.shutdownHooks[i](ctx); err != nil && firstErr == nil {
 					firstErr = err
 				}
+			}
+			if err := bgPool.Shutdown(ctx); err != nil && firstErr == nil {
+				firstErr = err
 			}
 			return firstErr
 		},
