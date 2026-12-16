@@ -8,6 +8,7 @@ type Project struct {
 	ModulePath string
 	OutDir     string
 	Addr       string
+	Edition    string
 	Plugins    []string
 	Domain     []DomainFile
 	Features   []Feature

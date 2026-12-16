@@ -44,12 +44,17 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	sugarOpts, err := cfg.ResolveSugarOptions()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
 
 	proj := &ir.Project{
 		RootDir:    projectDir,
 		ModulePath: cfg.Module,
 		OutDir:     cfg.OutDir,
 		Addr:       cfg.Addr,
+		Edition:    cfg.Edition,
 		Plugins:    cfg.Plugins,
 	}
 
@@ -98,7 +103,7 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 					FilePath:  abs,
 					RelPath:   rel,
 				}
-				res, err := sugar.Transform(cleaned, rel, blk.StartLine)
+				res, err := sugar.TransformWithOptions(cleaned, rel, blk.StartLine, nil, sugarOpts)
 				if err != nil {
 					return nil, nil, nil, nil, err
 				}
@@ -204,7 +209,7 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 		feat := &proj.Features[i]
 		if feat.UseCase != nil {
 			env := buildFeatureTypeEnv(proj, *feat, feat.UseCase.Raw)
-			res, err := sugar.TransformWithEnv(feat.UseCase.Raw, feat.RelPath, feat.UseCase.StartLine, env)
+			res, err := sugar.TransformWithOptions(feat.UseCase.Raw, feat.RelPath, feat.UseCase.StartLine, env, sugarOpts)
 			if err != nil {
 				return nil, nil, nil, nil, err
 			}
@@ -215,7 +220,7 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 			feat.UsesFmt = res.UsesFmt
 		}
 		if feat.TestBlock != nil {
-			res, err := sugar.Transform(feat.TestBlock.Raw, feat.RelPath, feat.TestBlock.StartLine)
+			res, err := sugar.TransformWithOptions(feat.TestBlock.Raw, feat.RelPath, feat.TestBlock.StartLine, nil, sugarOpts)
 			if err != nil {
 				return nil, nil, nil, nil, err
 			}

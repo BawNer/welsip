@@ -1,0 +1,56 @@
+package gwanrt
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"testing"
+	"time"
+)
+
+// Compile-time API compatibility contract for runtime/gwanrt public symbols.
+func TestRuntimeAPICompatibilityContract(t *testing.T) {
+	ctx := context.Background()
+
+	var _ func(context.Context, func() (int, error)) *Future[int] = Async0[int]
+	var _ func(context.Context, func(int) (int, error), int) *Future[int] = Async1[int, int]
+	var _ func(context.Context) *Group = NewGroup
+	var _ func(*Group, func() (int, error)) *Slot[int] = Group0[int]
+
+	var _ func(int, int) int = Coalesce[int]
+	var _ func([]int, func(int) string) []string = Map[int, string]
+	var _ func([]int, func(int) bool) []int = Filter[int]
+	var _ func([]int, string, func(string, int) string) string = Reduce[int, string]
+
+	var _ func(string, string, int) *DomainError = NewDomainError
+	var _ func(error) int = HTTPStatusOf
+	var _ func(string, string) *ValidationError = NewValidationError
+	var _ func(http.ResponseWriter, int, any) = WriteJSON
+	var _ func(http.ResponseWriter, error) = WriteError
+	var _ func(*http.Request, any) error = DecodeJSON
+
+	var _ TxManager = NoopTxManager{}
+	var _ func(context.Context, string, func(context.Context) error) error = Trace
+	var _ func(context.Context, int, func(context.Context) error) error = Retry
+
+	var _ CacheStore = NewMemoryCache()
+	var _ func(context.Context, CacheStore, string, time.Duration, func(context.Context) (int, error)) (int, error) = Cached[int]
+
+	var _ Authenticator = NewBearerAuthenticator("secret")
+	var _ func(string, Claims) string = SignToken
+	var _ func(*Claims, string) error = RequireRole
+	var _ func(context.Context, string) string = ClaimField
+
+	var _ func(int, time.Duration) *RateLimiter = NewRateLimiter
+	var _ func(string) (int, time.Duration, error) = ParseRateLimit
+
+	var _ EventBus = NewMemoryEventBus()
+	var _ Worker = NewCronWorker("c", time.Second, func(context.Context) error { return nil })
+
+	var _ *MetricsRegistry = DefaultMetrics
+	var _ *HealthRegistry = DefaultHealth
+
+	var _ func(string) ([]Migration, error) = LoadMigrationsFromDir
+	_ = &Migrator{DB: (*sql.DB)(nil)}
+	_ = ctx
+}

@@ -6,14 +6,55 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/BawNer/gwan/pkg/sugar"
 )
+
+// SugarConfig allows per-feature overrides of syntactic sugar passes in gwan.json.
+type SugarConfig struct {
+	TryOp       *bool `json:"tryOp,omitempty"`
+	Async       *bool `json:"async,omitempty"`
+	Arrow       *bool `json:"arrow,omitempty"`
+	Nullish     *bool `json:"nullish,omitempty"`
+	ImplicitCtx *bool `json:"implicitCtx,omitempty"`
+	Mapper      *bool `json:"mapper,omitempty"`
+}
 
 // Config represents gwan.json at the root of a gwan project.
 type Config struct {
-	Module  string   `json:"module"`
-	OutDir  string   `json:"outDir"`
-	Addr    string   `json:"addr"`
-	Plugins []string `json:"plugins"`
+	Module  string      `json:"module"`
+	OutDir  string      `json:"outDir"`
+	Addr    string      `json:"addr"`
+	Edition string      `json:"edition"`
+	Sugar   SugarConfig `json:"sugar"`
+	Plugins []string    `json:"plugins"`
+}
+
+// ResolveSugarOptions computes final sugar.Options from Config.Edition and Config.Sugar overrides.
+func (c Config) ResolveSugarOptions() (sugar.Options, error) {
+	opts, err := sugar.OptionsForEdition(c.Edition)
+	if err != nil {
+		return opts, err
+	}
+	if c.Sugar.TryOp != nil {
+		opts.TryOp = *c.Sugar.TryOp
+	}
+	if c.Sugar.Async != nil {
+		opts.Async = *c.Sugar.Async
+	}
+	if c.Sugar.Arrow != nil {
+		opts.Arrow = *c.Sugar.Arrow
+	}
+	if c.Sugar.Nullish != nil {
+		opts.Nullish = *c.Sugar.Nullish
+	}
+	if c.Sugar.ImplicitCtx != nil {
+		opts.ImplicitCtx = *c.Sugar.ImplicitCtx
+	}
+	if c.Sugar.Mapper != nil {
+		opts.Mapper = *c.Sugar.Mapper
+	}
+	return opts, nil
 }
 
 // LoadConfig reads gwan.json from projectDir and applies defaults.
@@ -36,6 +77,12 @@ func LoadConfig(projectDir string) (Config, error) {
 	cfg.OutDir = filepath.ToSlash(filepath.Clean(cfg.OutDir))
 	if strings.TrimSpace(cfg.Addr) == "" {
 		cfg.Addr = ":8080"
+	}
+	if strings.TrimSpace(cfg.Edition) == "" {
+		cfg.Edition = "2026"
+	}
+	if _, err := cfg.ResolveSugarOptions(); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", cfgPath, err)
 	}
 	if len(cfg.Plugins) == 0 {
 		cfg.Plugins = []string{"httpstd", "memstore", "openapi"}

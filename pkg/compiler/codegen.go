@@ -126,10 +126,10 @@ func emitDomainFile(df ir.DomainFile, desugaredCode string, explicitImports []st
 
 func emitUseCasePorts(proj *ir.Project) string {
 	impSet := map[string]struct{}{
-		"context":             {},
-		"github.com/BawNer/gwan/runtime/gwanrt": {},
+		"context": {},
 	}
 	needsStrings := false
+	needsRuntime := false
 	hasDomainRef := false
 
 	for _, f := range proj.Features {
@@ -142,6 +142,9 @@ func emitUseCasePorts(proj *ir.Project) string {
 		for _, fld := range f.Contract.Input {
 			if strings.Contains(fld.Type, "domain.") {
 				hasDomainRef = true
+			}
+			if emitFieldValidation(fld) != "" {
+				needsRuntime = true
 			}
 			for _, rule := range fld.Validate {
 				if rule == "required" || strings.HasPrefix(rule, "min=") || strings.HasPrefix(rule, "max=") {
@@ -156,6 +159,9 @@ func emitUseCasePorts(proj *ir.Project) string {
 				hasDomainRef = true
 			}
 		}
+	}
+	if needsRuntime {
+		impSet["github.com/BawNer/gwan/runtime/gwanrt"] = struct{}{}
 	}
 	if needsStrings {
 		impSet["strings"] = struct{}{}

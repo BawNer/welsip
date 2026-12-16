@@ -35,6 +35,7 @@
    - memstore: generates port interfaces + thread-safe in-memory repositories (<store>)
    - sqlstore: generates port interfaces + database/sql repositories & SQLTxManager (<sql>)
    - httpstd: generates net/http (Go 1.22+ ServeMux) handlers, validation, error mapping, /_gwan/live, /_gwan/ready
+   - rpc: generates Protobuf v3 schema (api/proto/*.proto) and /rpc/ adapter sharing the same UseCases (<rpc>)
    - metrics: enables Prometheus /metrics exposition and per-route latency/status instrumentation
    - openapi: generates docs/openapi.yaml (OpenAPI 3.1.0)
         │

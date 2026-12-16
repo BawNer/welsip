@@ -34,6 +34,13 @@ go run ./cmd/gwan eject --dir examples/orders   # Verify standalone generated Go
 go run ./cmd/gwan version                       # Print version
 ```
 
+## Go Version Compatibility
+
+- **Zero external dependencies**: compiler, LSP (`gwan-ls`), and runtime (`gwanrt`) rely exclusively on the Go standard library (`go/ast`, `go/parser`, `go/format`, `net/http`, `database/sql`).
+- **Compiles to standard Go**: future Go compiler, GC, and stdlib improvements apply automatically.
+- **Editions & Sugar Toggles (`gwan.json`)**: `"edition": "2026"` (default) or `"pure-go"`, plus granular `"sugar"` toggles (`tryOp`, `async`, `arrow`, `nullish`, `implicitCtx`, `mapper`) protect existing codebases if future Go releases introduce overlapping syntax.
+- **Multi-version CI**: tested across Go 1.24 and latest stable Go in GitHub Actions.
+
 ## Quickstart (`examples/orders`)
 
 ```bash
