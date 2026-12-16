@@ -80,18 +80,53 @@ func ParseErrors(file string, blk sfc.Block) ([]DomainError, error) {
 	return out, nil
 }
 
-// ParseContract parses a <contract> block containing input { ... } and/or output { ... }.
+// ParseContract parses a <contract> block containing imports, input { ... }, and/or output { ... }.
 func ParseContract(file string, blk sfc.Block) (*Contract, error) {
 	c := &Contract{}
 	lines := strings.Split(blk.Content, "\n")
 
-	var mode string // "", "input", "output"
+	var mode string // "", "input", "output", "import"
 	var buf []string
 	var sectionStart int
 	importSet := map[string]struct{}{}
+	explicitImportSeen := map[string]struct{}{}
+
+	addExplicitImport := func(line, raw string) error {
+		spec := strings.TrimSpace(raw)
+		if spec == "" {
+			return nil
+		}
+		var alias, impPath string
+		if strings.HasPrefix(spec, `"`) {
+			unq, err := strconv.Unquote(spec)
+			if err != nil {
+				return fmt.Errorf("%s:%s: invalid import %q: %w", file, line, raw, err)
+			}
+			impPath = unq
+		} else {
+			fields := strings.Fields(spec)
+			if len(fields) != 2 {
+				return fmt.Errorf("%s:%s: invalid import %q", file, line, raw)
+			}
+			alias = fields[0]
+			unq, err := strconv.Unquote(fields[1])
+			if err != nil {
+				return fmt.Errorf("%s:%s: invalid import path %q: %w", file, line, fields[1], err)
+			}
+			impPath = unq
+		}
+		if _, exists := explicitImportSeen[impPath]; !exists {
+			explicitImportSeen[impPath] = struct{}{}
+			c.ExplicitImports = append(c.ExplicitImports, ContractImport{Alias: alias, Path: impPath})
+			importSet[impPath] = struct{}{}
+		}
+		return nil
+	}
 
 	flushSection := func() error {
-		if mode == "" {
+		if mode == "" || mode == "import" {
+			mode = ""
+			buf = nil
 			return nil
 		}
 		fields, imps, err := parseFields(file, strings.Join(buf, "\n"), sectionStart)
@@ -115,7 +150,7 @@ func ParseContract(file string, blk sfc.Block) (*Contract, error) {
 		lineNum := blk.StartLine + idx
 		line := strings.TrimSpace(stripLineComment(raw))
 		if line == "" {
-			if mode != "" {
+			if mode == "input" || mode == "output" {
 				buf = append(buf, "")
 			}
 			continue
@@ -130,8 +165,25 @@ func ParseContract(file string, blk sfc.Block) (*Contract, error) {
 			case line == "output {" || strings.HasPrefix(line, "output{"):
 				mode = "output"
 				sectionStart = lineNum + 1
+			case line == "import (" || line == "import(":
+				mode = "import"
+				sectionStart = lineNum + 1
+			case strings.HasPrefix(line, "import "):
+				if err := addExplicitImport(strconv.Itoa(lineNum), strings.TrimSpace(strings.TrimPrefix(line, "import"))); err != nil {
+					return nil, err
+				}
 			default:
-				return nil, fmt.Errorf("%s:%d: unexpected token %q in <contract> (expected 'input {' or 'output {')", file, lineNum, line)
+				return nil, fmt.Errorf("%s:%d: unexpected token %q in <contract> (expected 'import', 'input {' or 'output {')", file, lineNum, line)
+			}
+			continue
+		}
+		if mode == "import" {
+			if line == ")" {
+				mode = ""
+				continue
+			}
+			if err := addExplicitImport(strconv.Itoa(lineNum), line); err != nil {
+				return nil, err
 			}
 			continue
 		}
@@ -201,17 +253,26 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 	default:
 		return nil, fmt.Errorf("%s:%d: invalid <route> response %q (expected json or stream)", file, blk.TagLine, response)
 	}
+	allowEmptyBody := false
+	if rawAEB := strings.TrimSpace(blk.Attrs["allowEmptyBody"]); rawAEB != "" {
+		bVal, err := strconv.ParseBool(rawAEB)
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: invalid <route> allowEmptyBody %q (expected true or false)", file, blk.TagLine, rawAEB)
+		}
+		allowEmptyBody = bVal
+	}
 	return &Route{
-		Method:      method,
-		Path:        path,
-		Status:      status,
-		Auth:        strings.TrimSpace(blk.Attrs["auth"]),
-		RateLimit:   rateLimit,
-		RateLimitBy: rateLimitBy,
-		Content:     content,
-		MaxMemory:   maxMemory,
-		Response:    response,
-		Line:        blk.TagLine,
+		Method:         method,
+		Path:           path,
+		Status:         status,
+		Auth:           strings.TrimSpace(blk.Attrs["auth"]),
+		RateLimit:      rateLimit,
+		RateLimitBy:    rateLimitBy,
+		Content:        content,
+		MaxMemory:      maxMemory,
+		Response:       response,
+		AllowEmptyBody: allowEmptyBody,
+		Line:           blk.TagLine,
 	}, nil
 }
 
@@ -302,20 +363,27 @@ func parseFields(file, content string, startLine int) ([]Field, []string, error)
 
 		detectImports(typ, importSet)
 
+		defaultJSON := ToSnakeCase(name)
 		f := Field{
 			Name:     name,
 			Type:     typ,
-			JSONName: ToSnakeCase(name),
+			JSONName: defaultJSON,
+			JSONTag:  defaultJSON,
 			Line:     lineNum,
 		}
 
+		hasExplicitJSON := false
 		if annotPart != "" {
 			f.Annotations = parseAnnotations(annotPart)
 			for _, a := range f.Annotations {
 				switch a.Name {
 				case "json":
 					if a.Arg != "" {
-						f.JSONName = a.Arg
+						hasExplicitJSON = true
+						f.JSONTag = a.Arg
+						if a.Arg != "-" {
+							f.JSONName = a.Arg
+						}
 					}
 				case "from":
 					f.From = a.Arg
@@ -326,8 +394,24 @@ func parseFields(file, content string, startLine int) ([]Field, []string, error)
 							f.Validate = append(f.Validate, rule)
 						}
 					}
+				case "normalize":
+					for _, rule := range strings.Split(a.Arg, ",") {
+						rule = strings.ToLower(strings.TrimSpace(rule))
+						if rule == "" {
+							continue
+						}
+						switch rule {
+						case "trim", "lower", "upper":
+							f.Normalize = append(f.Normalize, rule)
+						default:
+							return nil, nil, fmt.Errorf("%s:%d: invalid @normalize rule %q (expected trim, lower, or upper)", file, lineNum, rule)
+						}
+					}
 				}
 			}
+		}
+		if f.From != "" && !hasExplicitJSON {
+			f.JSONTag = "-"
 		}
 
 		fields = append(fields, f)

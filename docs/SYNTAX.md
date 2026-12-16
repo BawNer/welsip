@@ -32,7 +32,7 @@ Pure Go+ domain functions. Cannot import transport or database packages.
 ## Feature Blocks (`features/**/*.gwan`)
 
 ### `<route method="POST" path="/api/v1/orders" status="201" auth="user" rateLimit="120/m" />`
-Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional default success status code (defaults to `200`, overridable dynamically per request via `gwanrt.SetStatus(ctx, code)`), optional auth rule (`auth` — enforced globally or resource-scoped via `gwanrt.Authorizer`), rate limiting (`rateLimit="100/m"`, `rateLimitBy="ip|user|user_or_ip"`), multipart input (`content="multipart"`, `maxMemory="32MB"`), and streaming output (`response="stream"` via `gwanrt.SetStream`).
+Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional default success status code (defaults to `200`, overridable dynamically per request via `gwanrt.SetStatus(ctx, code)`), optional auth rule (`auth` — enforced globally or resource-scoped via `gwanrt.Authorizer`), rate limiting (`rateLimit="100/m"`, `rateLimitBy="ip|user|user_or_ip"`), multipart input (`content="multipart"`, `maxMemory="32MB"`), streaming output (`response="stream"` via `gwanrt.SetStream`), and empty JSON bodies (`allowEmptyBody="true"`, automatic on `PATCH`).
 
 ### `<cron every="1m" />` and `<subscribe topic="order.created" />`
 Self-closing tags that wire a feature's `<usecase>` into a background `gwanrt.CronWorker` or `gwanrt.EventBus` subscription.
@@ -41,10 +41,12 @@ Self-closing tags that wire a feature's `<usecase>` into a background `gwanrt.Cr
 Self-closing block handled by the `rpc` plugin. Generates Protobuf v3 schema (`api/proto/<module>.proto`) and an HTTP/JSON RPC adapter mounted at `/rpc/<module>.v1.<Service>/<Method>` sharing the same `<usecase>`.
 
 ### `<contract>`
-Declares `input { ... }` and `output { ... }` DTO structs with compile-time annotations:
+Declares optional Go `import` statements (to reference external DTO types directly) plus `input { ... }` and/or `output { ... }` DTO structs with compile-time annotations:
+- `@normalize("trim,lower")` — runs `Input.Normalize()` automatically before `Input.Validate()` (supports `string`, `*string`, and `gwanrt.Nullable[string]`)
 - `@validate("required")`, `@validate("min=1")` — zero-reflection validation collecting all field errors into `Input.Validate() error`
-- `@from("path.id")`, `@from("query.status")`, `@from("header.x-request-id")`, `@from("auth.sub")`, `@from("form.title")`, `@from("file.avatar")` — parameter, claim, form, and multipart `*gwanrt.UploadedFile` binding
-- `@json("custom_name")` — explicit JSON field tag (defaults to `snake_case`)
+- `@from("path.id")`, `@from("query.status")`, `@from("header.x-request-id")`, `@from("auth.sub")`, `@from("form.title")`, `@from("file.avatar")` — parameter, claim, form, and multipart `*gwanrt.UploadedFile` binding (automatically tagged `json:"-"` unless overridden by `@json`)
+- `@json("custom_name")` — explicit JSON field tag (defaults to `snake_case`, or `"-"` for `@from` fields)
+- Tri-state PATCH fields via `gwanrt.Nullable[T]` (`Set`, `Valid`, `Value` distinguishing omitted, `null`, and set)
 
 ### `<store port="OrdersRepo" entity="domain.Order" key="ID" />`
 Self-closing block handled by the `memstore` plugin. Generates `ports.<Port>` and a thread-safe in-memory implementation.

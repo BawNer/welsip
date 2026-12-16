@@ -21,6 +21,11 @@ type SugarConfig struct {
 	Mapper      *bool `json:"mapper,omitempty"`
 }
 
+// LintConfig configures linter rule suppression in gwan.json.
+type LintConfig struct {
+	Disable []string `json:"disable,omitempty"`
+}
+
 // Config represents gwan.json at the root of a gwan project.
 type Config struct {
 	Module      string                `json:"module"`
@@ -31,6 +36,7 @@ type Config struct {
 	Plugins     []string              `json:"plugins"`
 	Providers   []ir.CustomProvider   `json:"providers"`
 	Middlewares []ir.CustomMiddleware `json:"middleware"`
+	Lint        LintConfig            `json:"lint,omitempty"`
 }
 
 // ResolveSugarOptions computes final sugar.Options from Config.Edition and Config.Sugar overrides.

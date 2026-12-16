@@ -12,6 +12,7 @@ type Project struct {
 	Plugins           []string
 	CustomProviders   []CustomProvider
 	CustomMiddlewares []CustomMiddleware
+	LintDisable       []string
 	Domain            []DomainFile
 	Features          []Feature
 }
@@ -54,11 +55,21 @@ type Entity struct {
 type Field struct {
 	Name        string
 	Type        string
-	JSONName    string
+	JSONName    string   // logical API/validation/OpenAPI field name
+	JSONTag     string   // Go struct json tag (e.g. "-" for @from fields)
 	Validate    []string // e.g. ["required", "min=1"]
+	Normalize   []string // e.g. ["trim", "lower"]
 	From        string   // e.g. "path.id", "query.status", "header.x-req-id"
 	Annotations []Annotation
 	Line        int
+}
+
+// EffectiveJSONTag returns the json struct tag value for Go codegen.
+func (f Field) EffectiveJSONTag() string {
+	if f.JSONTag != "" {
+		return f.JSONTag
+	}
+	return f.JSONName
 }
 
 // Annotation represents an @name("arg") tag on a field or error.
@@ -109,16 +120,17 @@ type Feature struct {
 
 // Route represents <route method="..." path="..." status="..." auth="..." rateLimit="..." />.
 type Route struct {
-	Method      string
-	Path        string
-	Status      int
-	Auth        string
-	RateLimit   string
-	RateLimitBy string
-	Content     string
-	MaxMemory   string
-	Response    string
-	Line        int
+	Method         string
+	Path           string
+	Status         int
+	Auth           string
+	RateLimit      string
+	RateLimitBy    string
+	Content        string
+	MaxMemory      string
+	Response       string
+	AllowEmptyBody bool
+	Line           int
 }
 
 // CronDef represents <cron every="1m" />.
@@ -140,11 +152,18 @@ type RPCDef struct {
 	Line    int
 }
 
+// ContractImport represents an explicit Go import inside a <contract> block.
+type ContractImport struct {
+	Alias string
+	Path  string
+}
+
 // Contract represents <contract> with input and output DTO fields.
 type Contract struct {
-	Input   []Field
-	Output  []Field
-	Imports []string
+	Input           []Field
+	Output          []Field
+	Imports         []string
+	ExplicitImports []ContractImport
 }
 
 // StoreDef represents <store port="..." entity="..." key="..." />.

@@ -90,9 +90,41 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 		b.WriteString("\t\tr = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))\n")
 		b.WriteString(fmt.Sprintf("\t\tvar in ports.%sInput\n", f.Name))
 		if f.Contract != nil && len(f.Contract.Input) > 0 {
-			b.WriteString("\t\tif err := gwanrt.DecodeJSON(r, &in); err != nil {\n")
-			b.WriteString("\t\t\terrWriter(w, r, err)\n")
-			b.WriteString("\t\t\treturn\n")
+			bodyTags := map[string]bool{}
+			for _, fld := range f.Contract.Input {
+				if t := fld.EffectiveJSONTag(); t != "-" {
+					bodyTags[t] = true
+				}
+			}
+			var shadow []ir.Field
+			for _, fld := range f.Contract.Input {
+				if fld.EffectiveJSONTag() == "-" && !bodyTags[fld.JSONName] {
+					shadow = append(shadow, fld)
+				}
+			}
+			if len(shadow) > 0 {
+				b.WriteString("\t\tvar _rpcIn struct {\n")
+				b.WriteString(fmt.Sprintf("\t\t\tports.%sInput\n", f.Name))
+				for _, fld := range shadow {
+					b.WriteString(fmt.Sprintf("\t\t\t%s %s `json:%q`\n", fld.Name, fld.Type, fld.JSONName))
+				}
+				b.WriteString("\t\t}\n")
+				b.WriteString("\t\tif err := gwanrt.DecodeJSON(r, &_rpcIn); err != nil {\n")
+				b.WriteString("\t\t\terrWriter(w, r, err)\n")
+				b.WriteString("\t\t\treturn\n")
+				b.WriteString("\t\t}\n")
+				b.WriteString(fmt.Sprintf("\t\tin = _rpcIn.%sInput\n", f.Name))
+				for _, fld := range shadow {
+					b.WriteString(fmt.Sprintf("\t\tin.%s = _rpcIn.%s\n", fld.Name, fld.Name))
+				}
+			} else {
+				b.WriteString("\t\tif err := gwanrt.DecodeJSON(r, &in); err != nil {\n")
+				b.WriteString("\t\t\terrWriter(w, r, err)\n")
+				b.WriteString("\t\t\treturn\n")
+				b.WriteString("\t\t}\n")
+			}
+			b.WriteString("\t\tif _norm, ok := any(&in).(interface{ Normalize() }); ok {\n")
+			b.WriteString("\t\t\t_norm.Normalize()\n")
 			b.WriteString("\t\t}\n")
 			b.WriteString("\t\tif err := in.Validate(); err != nil {\n")
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")

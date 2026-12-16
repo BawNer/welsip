@@ -223,12 +223,16 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 					maxMem = parsed
 				}
 			}
-			b.WriteString(fmt.Sprintf("\t\tif err := r.ParseMultipartForm(%d); err != nil {\n", maxMem))
-			b.WriteString("\t\t\terrWriter(w, r, gwanrt.NewValidationError(\"body\", \"invalid multipart form: \"+err.Error()))\n")
+			b.WriteString(fmt.Sprintf("\t\tif err := gwanrt.ParseMultipartForm(r, %d); err != nil {\n", maxMem))
+			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
 		} else if hasJSONBodyFields && f.Route.Method != "GET" && f.Route.Method != "DELETE" && f.Route.Method != "HEAD" {
-			b.WriteString("\t\tif err := gwanrt.DecodeJSON(r, &in); err != nil {\n")
+			decodeFn := "gwanrt.DecodeJSON"
+			if f.Route.Method == "PATCH" || f.Route.AllowEmptyBody {
+				decodeFn = "gwanrt.DecodeJSONOptional"
+			}
+			b.WriteString(fmt.Sprintf("\t\tif err := %s(r, &in); err != nil {\n", decodeFn))
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
@@ -242,6 +246,9 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		}
 
 		if f.Contract != nil {
+			b.WriteString("\t\tif _norm, ok := any(&in).(interface{ Normalize() }); ok {\n")
+			b.WriteString("\t\t\t_norm.Normalize()\n")
+			b.WriteString("\t\t}\n")
 			b.WriteString("\t\tif err := in.Validate(); err != nil {\n")
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")

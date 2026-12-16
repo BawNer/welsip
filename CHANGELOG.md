@@ -2,6 +2,14 @@
 
 All notable changes to **gwan** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.2.0 — 2026-12-16
+- **`json:"-"` Default for `@from(...)` Fields**: Input fields with `@from(...)` default to ``json:"-"`` unless explicitly annotated with `@json(...)`, preventing `encoding/json` tag collisions with body fields sharing the same name (while preserving logical field names for `Validate()` and OpenAPI). Updated `rpc` adapter with shadowed struct decoding for `@from(...)` inputs.
+- **Typed Request Decode Errors**: Added `gwanrt.ErrInvalidJSON`, `gwanrt.ErrBodyTooLarge` (maps `http.MaxBytesError` to HTTP `413`), and `gwanrt.ErrInvalidMultipart` + `DomainError.Is` for clean `errors.Is` matching across cloned errors instead of ambiguous `ValidationError{Field: "body"}`.
+- **Middleware Ordering & `r.Pattern` Preservation**: Moved `di.WithCSRF` inside `WithMiddleware(...)` layers so custom RequestID/AccessLog/Recovery/Metrics middlewares observe `403 CSRF` responses even with `WithoutDefaultMiddleware()`. Added `r.Pattern` propagation in `gwanrt.RequestIDMiddleware` and `gwanrt.StripPrefixPreservePattern` (`di.WithBasePath`), plus `"pattern"` in `AccessLogMiddleware`.
+- **Idempotent `gofmt` Output**: `WriteFiles` now runs `format.Source` to a fixed point so generated files with `//line` directives pass `gofmt -l` cleanly with zero diffs.
+- **PATCH, Normalization & External DTOs**: Added `gwanrt.Nullable[T]` tri-state type, `gwanrt.DecodeJSONOptional` (empty body `== {}` on `PATCH` or `allowEmptyBody="true"`), `@normalize("trim,lower,upper")` running before `Validate()`, and `import` support inside `<contract>`.
+- **DX Improvements**: Added `"lint": {"disable": [...]}` in `gwan.json` and variadic `di.WithMiddleware(mws ...func(http.Handler) http.Handler)`.
+
 ## v1.1.0 — 2026-12-16
 - **Custom Error Format & Multi-Field Errors (`gwanrt`, `httpstd`, `rpc`)**: Added `ErrorWriter`, `di.WithErrorWriter`, `RecoveryMiddlewareWithErrorWriter`, `Fields map[string]string` on `DomainError`/`ValidationError`, immutable `DomainError.WithField`/`WithFields`/`WithMessage`, and multi-field aggregation in generated `Input.Validate()`.
 - **Dynamic Status, Headers, Cookies, Multipart & Streaming**: Added `ResponseMeta` context helpers (`gwanrt.SetStatus`, `SetHeader`, `AddHeader`, `SetCookie`, `ClearCookie`, `SetStream`), `<route content="multipart" maxMemory="32MB" />` with `*gwanrt.UploadedFile` (`@from("file.*")`, `@from("form.*")`), and `<route response="stream" />` with matching OpenAPI schemas.

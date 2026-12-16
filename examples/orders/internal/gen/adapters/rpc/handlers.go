@@ -27,6 +27,9 @@ func NewMuxWithConfig(cfg gwanrt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreat
 			errWriter(w, r, err)
 			return
 		}
+		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
+			_norm.Normalize()
+		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return
@@ -45,9 +48,18 @@ func NewMuxWithConfig(cfg gwanrt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreat
 		_meta := gwanrt.NewResponseMeta()
 		r = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))
 		var in ports.OrdersGetInput
-		if err := gwanrt.DecodeJSON(r, &in); err != nil {
+		var _rpcIn struct {
+			ports.OrdersGetInput
+			ID string `json:"id"`
+		}
+		if err := gwanrt.DecodeJSON(r, &_rpcIn); err != nil {
 			errWriter(w, r, err)
 			return
+		}
+		in = _rpcIn.OrdersGetInput
+		in.ID = _rpcIn.ID
+		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
+			_norm.Normalize()
 		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)

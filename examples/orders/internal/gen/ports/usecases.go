@@ -47,7 +47,7 @@ type OrdersCreateUseCase interface {
 }
 
 type OrdersGetInput struct {
-	ID string `json:"id"`
+	ID string `json:"-"`
 }
 
 func (in OrdersGetInput) Validate() error {
@@ -78,7 +78,7 @@ type OrdersGetUseCase interface {
 }
 
 type OrdersListInput struct {
-	Status string `json:"status"`
+	Status string `json:"-"`
 }
 
 func (in OrdersListInput) Validate() error {

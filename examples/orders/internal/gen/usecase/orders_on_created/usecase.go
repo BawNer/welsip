@@ -33,9 +33,9 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 	return out, nil
 }
 
-//line features/orders/on_created.gwan:14
-
 // gwan:decorator @trace
+//
+//line features/orders/on_created.gwan:14
 func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	slog.Info("order created event received", "order_id", in.OrderID, "total", in.Total, "status", in.Status)
 	return Output{}, nil

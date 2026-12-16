@@ -29,9 +29,14 @@ func LintProject(projectDir string) ([]Issue, error) {
 		return nil, err
 	}
 
+	disabled := map[string]bool{}
+	for _, r := range proj.LintDisable {
+		disabled[strings.TrimSpace(r)] = true
+	}
+
 	var issues []Issue
 
-	// 1. Clean Architecture boundary check
+	// 1. Clean Architecture boundary check (always enforced)
 	if archErr := compiler.CheckArchitecture(proj, domainImps, ucImps); archErr != nil {
 		issues = append(issues, Issue{
 			File:     "gwan.json",
@@ -61,7 +66,7 @@ func LintProject(projectDir string) ([]Issue, error) {
 				seenRoutes[key] = feat.RelPath
 			}
 
-			if len(feat.Route.Path) > 1 && strings.HasSuffix(feat.Route.Path, "/") {
+			if !disabled["route-path"] && len(feat.Route.Path) > 1 && strings.HasSuffix(feat.Route.Path, "/") {
 				issues = append(issues, Issue{
 					File:     feat.RelPath,
 					Line:     feat.Route.Line,
@@ -70,7 +75,7 @@ func LintProject(projectDir string) ([]Issue, error) {
 					Message:  fmt.Sprintf("route path %q should not have a trailing slash", feat.Route.Path),
 				})
 			}
-			if hasUppercaseOutsideBraces(feat.Route.Path) {
+			if !disabled["route-path"] && hasUppercaseOutsideBraces(feat.Route.Path) {
 				issues = append(issues, Issue{
 					File:     feat.RelPath,
 					Line:     feat.Route.Line,
@@ -97,7 +102,7 @@ func LintProject(projectDir string) ([]Issue, error) {
 		}
 
 		// 3. @from("path.*") validation check
-		if feat.Contract != nil {
+		if !disabled["path-param-validate"] && feat.Contract != nil {
 			for _, fld := range feat.Contract.Input {
 				if strings.HasPrefix(fld.From, "path.") && !hasRule(fld.Validate, "required") {
 					issues = append(issues, Issue{
@@ -114,19 +119,21 @@ func LintProject(projectDir string) ([]Issue, error) {
 		// 4. Unused inject[...] and missing <test>
 		if feat.UseCase != nil {
 			bodyWithoutInjects := stripInjectLines(feat.UseCase.Raw)
-			for _, dep := range feat.Injects {
-				re := regexp.MustCompile(`\b` + regexp.QuoteMeta(dep.VarName) + `\b`)
-				if !re.MatchString(bodyWithoutInjects) {
-					issues = append(issues, Issue{
-						File:     feat.RelPath,
-						Line:     dep.Line,
-						Severity: "warning",
-						Rule:     "unused-inject",
-						Message:  fmt.Sprintf("injected dependency %q (%s) is never used in <usecase>", dep.VarName, dep.Type),
-					})
+			if !disabled["unused-inject"] {
+				for _, dep := range feat.Injects {
+					re := regexp.MustCompile(`\b` + regexp.QuoteMeta(dep.VarName) + `\b`)
+					if !re.MatchString(bodyWithoutInjects) {
+						issues = append(issues, Issue{
+							File:     feat.RelPath,
+							Line:     dep.Line,
+							Severity: "warning",
+							Rule:     "unused-inject",
+							Message:  fmt.Sprintf("injected dependency %q (%s) is never used in <usecase>", dep.VarName, dep.Type),
+						})
+					}
 				}
 			}
-			if feat.TestBlock == nil {
+			if !disabled["missing-test"] && feat.TestBlock == nil {
 				issues = append(issues, Issue{
 					File:     feat.RelPath,
 					Line:     feat.UseCase.StartLine,

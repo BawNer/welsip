@@ -75,6 +75,18 @@ func (e *DomainError) Error() string {
 	return e.Message
 }
 
+// Is allows errors.Is to match DomainError values by their stable Code across cloned instances.
+func (e *DomainError) Is(target error) bool {
+	if e == nil {
+		return false
+	}
+	t, ok := target.(*DomainError)
+	if !ok || t == nil {
+		return false
+	}
+	return e.Code != "" && e.Code == t.Code
+}
+
 // HTTPStatusOf extracts the HTTP status code associated with err, defaulting to 500.
 func HTTPStatusOf(err error) int {
 	if err == nil {

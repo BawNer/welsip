@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"go/format"
@@ -30,7 +31,7 @@ func WriteFiles(projectDir, outDir string, files []plugin.GeneratedFile) (WriteS
 		content := []byte(f.Content)
 
 		if f.IsGo {
-			formatted, err := format.Source(content)
+			formatted, err := formatSourceIdempotent(content)
 			if err != nil {
 				return stats, fmt.Errorf("format %s: %w\n--- source ---\n%s", rel, err, f.Content)
 			}
@@ -74,6 +75,22 @@ func WriteFiles(projectDir, outDir string, files []plugin.GeneratedFile) (WriteS
 	}
 
 	return stats, nil
+}
+
+// formatSourceIdempotent runs go/format.Source until reaching a fixed point (handles //line + comment reordering).
+func formatSourceIdempotent(src []byte) ([]byte, error) {
+	cur := src
+	for i := 0; i < 4; i++ {
+		next, err := format.Source(cur)
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 && bytes.Equal(next, cur) {
+			return next, nil
+		}
+		cur = next
+	}
+	return cur, nil
 }
 
 func cleanEmptyDirs(root string) {

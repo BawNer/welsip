@@ -104,3 +104,30 @@ func TestLintCleanProject(t *testing.T) {
 		t.Fatalf("expected 0 issues on clean project, got %+v", issues)
 	}
 }
+
+func TestLintDisableOptionInConfig(t *testing.T) {
+	tmp := t.TempDir()
+	writeFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"lintdisable","lint":{"disable":["missing-test","path-param-validate"]}}`)
+	writeFile(t, filepath.Join(tmp, "features/ping/get.gwan"), `
+<route method="GET" path="/ping/{id}" />
+<contract>
+  input {
+    ID string @from("path.id")
+  }
+  output {}
+</contract>
+<usecase>
+  func Execute(ctx context.Context, in Input) (Output, error) {
+    return Output{}, nil
+  }
+</usecase>
+`)
+
+	issues, err := LintProject(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues) != 0 {
+		t.Fatalf("expected 0 issues with lint.disable, got %+v", issues)
+	}
+}

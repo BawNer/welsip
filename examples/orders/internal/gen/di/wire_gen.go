@@ -46,10 +46,12 @@ type appOptions struct {
 // AppOption customizes BuildApp with escape-hatch middleware, routes, runtime providers, or shutdown hooks.
 type AppOption func(*appOptions)
 
-func WithMiddleware(mw func(http.Handler) http.Handler) AppOption {
+func WithMiddleware(mws ...func(http.Handler) http.Handler) AppOption {
 	return func(o *appOptions) {
-		if mw != nil {
-			o.middlewares = append(o.middlewares, mw)
+		for _, mw := range mws {
+			if mw != nil {
+				o.middlewares = append(o.middlewares, mw)
+			}
 		}
 	}
 }
@@ -232,7 +234,7 @@ func BuildApp(opts ...AppOption) *App {
 		if !strings.HasPrefix(bp, "/") {
 			bp = "/" + bp
 		}
-		baseHandler = http.StripPrefix(bp, baseHandler)
+		baseHandler = gwanrt.StripPrefixPreservePattern(bp, baseHandler)
 	}
 	var mws []func(http.Handler) http.Handler
 	if !cfg.disableDefaultMiddleware {
@@ -242,6 +244,7 @@ func BuildApp(opts ...AppOption) *App {
 			gwanrt.AccessLogMiddleware,
 		)
 	}
+	mws = append(mws, cfg.middlewares...)
 	if cfg.csrfConfig != nil {
 		csrfCfg := *cfg.csrfConfig
 		if csrfCfg.ErrorWriter == nil {
@@ -249,7 +252,6 @@ func BuildApp(opts ...AppOption) *App {
 		}
 		mws = append(mws, gwanrt.CSRFMiddleware(csrfCfg))
 	}
-	mws = append(mws, cfg.middlewares...)
 	finalHandler := gwanrt.Chain(baseHandler, mws...)
 
 	return &App{

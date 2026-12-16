@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -32,7 +33,11 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 		}
 		w.Header().Set("X-Request-ID", rid)
 		ctx := context.WithValue(r.Context(), requestIDCtxKey{}, rid)
-		next.ServeHTTP(w, r.WithContext(ctx))
+		r2 := r.WithContext(ctx)
+		next.ServeHTTP(w, r2)
+		if r2.Pattern != "" {
+			r.Pattern = r2.Pattern
+		}
 	})
 }
 
@@ -93,10 +98,37 @@ func AccessLogMiddleware(next http.Handler) http.Handler {
 		slog.Info("http.access",
 			"method", r.Method,
 			"path", r.URL.Path,
+			"pattern", r.Pattern,
 			"status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(),
 			"request_id", RequestIDFromCtx(r.Context()),
 		)
+	})
+}
+
+// StripPrefixPreservePattern behaves like http.StripPrefix while copying the matched r2.Pattern
+// from the inner handler back onto r.Pattern so outer logging/metrics middlewares see the route pattern.
+func StripPrefixPreservePattern(prefix string, h http.Handler) http.Handler {
+	if prefix == "" {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, prefix)
+		rp := strings.TrimPrefix(r.URL.RawPath, prefix)
+		if len(p) < len(r.URL.Path) && (r.URL.RawPath == "" || len(rp) < len(r.URL.RawPath)) {
+			r2 := new(http.Request)
+			*r2 = *r
+			r2.URL = new(url.URL)
+			*r2.URL = *r.URL
+			r2.URL.Path = p
+			r2.URL.RawPath = rp
+			h.ServeHTTP(w, r2)
+			if r2.Pattern != "" {
+				r.Pattern = r2.Pattern
+			}
+			return
+		}
+		http.NotFound(w, r)
 	})
 }
 

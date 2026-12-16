@@ -123,14 +123,58 @@ func WriteError(w http.ResponseWriter, err error) {
 	DefaultErrorWriter(w, nil, err)
 }
 
-// DecodeJSON decodes a JSON request body into dst, wrapping malformed payloads as ValidationError.
+var (
+	// ErrInvalidJSON indicates a missing or syntactically invalid JSON request body (HTTP 400).
+	ErrInvalidJSON = NewDomainError("INVALID_JSON", "invalid JSON request body", http.StatusBadRequest)
+	// ErrBodyTooLarge indicates a request body exceeding configured limits / http.MaxBytesError (HTTP 413).
+	ErrBodyTooLarge = NewDomainError("BODY_TOO_LARGE", "request body too large", http.StatusRequestEntityTooLarge)
+	// ErrInvalidMultipart indicates a malformed multipart/form-data request body (HTTP 400).
+	ErrInvalidMultipart = NewDomainError("INVALID_MULTIPART", "invalid multipart form", http.StatusBadRequest)
+)
+
+// DecodeJSON decodes a JSON request body into dst, returning typed ErrInvalidJSON / ErrBodyTooLarge on failure.
 func DecodeJSON(r *http.Request, dst any) error {
 	if r.Body == nil {
-		return NewValidationError("body", "request body is required")
+		return ErrInvalidJSON.WithMessage("request body is required")
 	}
 	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
 	if err := dec.Decode(dst); err != nil {
-		return NewValidationError("body", "invalid JSON: "+err.Error())
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return ErrBodyTooLarge
+		}
+		return ErrInvalidJSON.WithMessage("invalid JSON: " + err.Error())
+	}
+	return nil
+}
+
+// DecodeJSONOptional decodes a JSON request body into dst, treating an empty body (e.g. PATCH {}) as a no-op.
+func DecodeJSONOptional(r *http.Request, dst any) error {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<20))
+	if err := dec.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return ErrBodyTooLarge
+		}
+		return ErrInvalidJSON.WithMessage("invalid JSON: " + err.Error())
+	}
+	return nil
+}
+
+// ParseMultipartForm parses a multipart/form-data request, mapping errors to ErrBodyTooLarge / ErrInvalidMultipart.
+func ParseMultipartForm(r *http.Request, maxMemory int64) error {
+	if err := r.ParseMultipartForm(maxMemory); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return ErrBodyTooLarge
+		}
+		return ErrInvalidMultipart.WithMessage("invalid multipart form: " + err.Error())
 	}
 	return nil
 }

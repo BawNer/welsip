@@ -80,5 +80,15 @@ func TestRuntimeAPICompatibilityContract(t *testing.T) {
 	var _ func(*http.Request, string) (*UploadedFile, error) = ParseMultipartFile
 	var _ func(string) (int64, error) = ParseSizeBytes
 	_ = HTTPMuxConfig{}
+
+	// v1.2.0 API contracts
+	var _ func(*http.Request, any) error = DecodeJSONOptional
+	var _ func(*http.Request, int64) error = ParseMultipartForm
+	var _ func(string, http.Handler) http.Handler = StripPrefixPreservePattern
+	_ = ErrInvalidJSON
+	_ = ErrBodyTooLarge
+	_ = ErrInvalidMultipart
+	_ = Null[string]()
+	_ = Some("ok")
 	_ = ctx
 }

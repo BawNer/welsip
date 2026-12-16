@@ -1,11 +1,11 @@
-# Production Guide (`gwan` v1.1)
+# Production Guide (`gwan` v1.2)
 
 ## 1. Built-in Production Middleware
 Every server built via `di.BuildApp()` automatically wraps its HTTP handler with (unless `di.WithoutDefaultMiddleware()` is passed for embedded router mounting):
-1. `gwanrt.RequestIDMiddleware` — preserves incoming `X-Request-ID` or generates a 16-byte random hex ID, sets the response header, and binds it to `ctx` (`gwanrt.RequestIDFromCtx(ctx)`).
+1. `gwanrt.RequestIDMiddleware` — preserves incoming `X-Request-ID` or generates a 16-byte random hex ID, sets the response header, binds it to `ctx` (`gwanrt.RequestIDFromCtx(ctx)`), and preserves `r.Pattern`.
 2. `gwanrt.RecoveryMiddlewareWithErrorWriter` — recovers panics, logs structured stack traces with `request_id`, and delegates to `WithErrorWriter` (or returns JSON `500` `INTERNAL_ERROR`).
-3. `gwanrt.AccessLogMiddleware` — logs `method`, `path`, `status`, `duration_ms`, and `request_id` via `slog`.
-4. Optional `gwanrt.CSRFMiddleware` (enabled via `di.WithCSRF(...)`) — Fetch Metadata + Origin CSRF protection (`http.CrossOriginProtection` on Go 1.25+, stdlib equivalent on Go 1.24).
+3. `gwanrt.AccessLogMiddleware` — logs `method`, `path`, `pattern`, `status`, `duration_ms`, and `request_id` via `slog`.
+4. Optional `gwanrt.CSRFMiddleware` (enabled via `di.WithCSRF(...)`, wrapped *inside* `WithMiddleware` layers) — Fetch Metadata + Origin CSRF protection (`http.CrossOriginProtection` on Go 1.25+, stdlib equivalent on Go 1.24).
 
 ## 2. Escape Hatches: Custom Go Packages & `AppOption`
 For custom DB/cache stacks (`pgxpool` + `sqlc`, Redis) or embedding into existing routers — see the full [Incremental Embedding & Production Adapter Guide](EMBEDDING.md).

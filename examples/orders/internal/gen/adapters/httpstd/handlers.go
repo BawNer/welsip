@@ -66,6 +66,9 @@ func NewMuxWithConfig(cfg gwanrt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreat
 			errWriter(w, r, err)
 			return
 		}
+		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
+			_norm.Normalize()
+		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return
@@ -85,6 +88,9 @@ func NewMuxWithConfig(cfg gwanrt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreat
 		r = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))
 		var in ports.OrdersGetInput
 		in.ID = r.PathValue("id")
+		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
+			_norm.Normalize()
+		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return
@@ -104,6 +110,9 @@ func NewMuxWithConfig(cfg gwanrt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreat
 		r = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))
 		var in ports.OrdersListInput
 		in.Status = r.URL.Query().Get("status")
+		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
+			_norm.Normalize()
+		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return

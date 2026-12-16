@@ -8,22 +8,26 @@ You do not have to rewrite an existing Go backend to adopt `gwan`. Generated fea
 
 When an outer router already owns request IDs, panic recovery, access logging, `/health`, and its own `openapi.yaml`:
 
-1. Disable `openapi` (and `memstore`/`sqlstore` if using external DB adapters) in `gwan.json`:
+1. Disable `openapi` (and `memstore`/`sqlstore` if using external DB adapters), and optionally disable Go-tested rules like `missing-test` in `gwan.json`:
    ```json
    {
      "module": "github.com/org/app",
      "plugins": ["httpstd"],
      "providers": [
        { "port": "ports.MessagesRepo", "external": true }
-     ]
+     ],
+     "lint": {
+       "disable": ["missing-test"]
+     }
    }
    ```
-2. Build an embeddable `app` with `WithoutDefaultMiddleware`, `WithoutInternalRoutes`, and `WithBasePath`:
+2. Build an embeddable `app` with `WithoutDefaultMiddleware`, `WithoutInternalRoutes`, `WithBasePath`, and variadic `WithMiddleware` (outer middlewares wrap `WithCSRF` so `403 CSRF` always hits your request ID, access logs, and metrics):
    ```go
    gwanApp := di.BuildApp(
        di.WithoutDefaultMiddleware(),
        di.WithoutInternalRoutes(),
        di.WithBasePath("/api/v2"),
+       di.WithMiddleware(reqIDMW, accessLogMW, recoveryMW),
        di.WithMessagesRepo(pgMessagesAdapter),
        di.WithTxManager(pgxTxManager),
        di.WithRateLimitStore(redisLimiter),
@@ -72,9 +76,9 @@ app := di.BuildApp(
 
 ## 3. Custom `ErrorWriter` & Multi-Field Errors
 
-Override the error JSON shape (`gwanrt.ErrorWriter`) via `di.WithErrorWriter(...)` and `di.WithAuthErrorHandler(...)`:
-
-- Compiled `Input.Validate()` aggregates **all** failing fields into `*gwanrt.ValidationError` (`Fields map[string]string`).
+- Override the error JSON shape (`gwanrt.ErrorWriter`) via `di.WithErrorWriter(...)` and `di.WithAuthErrorHandler(...)`:
+- Body decode failures return distinct typed sentinel errors (`gwanrt.ErrInvalidJSON`, `gwanrt.ErrBodyTooLarge` for `413` / `MaxBytesError`, `gwanrt.ErrInvalidMultipart`) checkable with `errors.Is`, avoiding any ambiguity with a body field named `body`.
+- Compiled `Input.Validate()` aggregates **all** failing fields into `*gwanrt.ValidationError` (`Fields map[string]string`), while `DomainError.Is` preserves sentinel matching on `WithField`/`WithFields`/`WithMessage` clones.
 - Usecases can attach multi-field details immutably on domain errors:
   ```go
   return Output{}, domain.ErrConflict.WithFields(map[string]string{
