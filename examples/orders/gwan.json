@@ -1,5 +1,5 @@
 {
   "module": "orders",
   "addr": ":8080",
-  "plugins": ["httpstd", "memstore", "openapi"]
+  "plugins": ["httpstd", "memstore", "openapi", "metrics"]
 }

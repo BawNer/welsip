@@ -34,7 +34,8 @@
    Built-in plugins consume IR & custom SFC blocks:
    - memstore: generates port interfaces + thread-safe in-memory repositories (<store>)
    - sqlstore: generates port interfaces + database/sql repositories & SQLTxManager (<sql>)
-   - httpstd: generates net/http (Go 1.22+ ServeMux) handlers, validation, error mapping
+   - httpstd: generates net/http (Go 1.22+ ServeMux) handlers, validation, error mapping, /_gwan/live, /_gwan/ready
+   - metrics: enables Prometheus /metrics exposition and per-route latency/status instrumentation
    - openapi: generates docs/openapi.yaml (OpenAPI 3.1.0)
         │
         ▼

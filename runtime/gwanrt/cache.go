@@ -77,9 +77,11 @@ func Cached[T any](ctx context.Context, store CacheStore, key string, ttl time.D
 	if raw, hit, err := store.Get(ctx, key); err == nil && hit {
 		var val T
 		if uErr := json.Unmarshal(raw, &val); uErr == nil {
+			DefaultMetrics.IncCache(true)
 			return val, nil
 		}
 	}
+	DefaultMetrics.IncCache(false)
 	val, err := fn(ctx)
 	if err != nil {
 		return zero, err

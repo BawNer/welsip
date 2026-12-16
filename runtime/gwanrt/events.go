@@ -81,7 +81,9 @@ func (w *CronWorker) Start(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := w.fn(ctx); err != nil {
+			err := w.fn(ctx)
+			DefaultMetrics.IncCron(w.name, err != nil)
+			if err != nil {
 				slog.Error("gwan.cron error", "worker", w.name, "err", err)
 			}
 		}

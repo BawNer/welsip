@@ -28,6 +28,7 @@ go run ./cmd/gwan new feature users/register    # Scaffold a new .gwan feature s
 go run ./cmd/gwan build --dir examples/orders   # Compile .gwan files into Clean Architecture Go code
 go run ./cmd/gwan test --dir examples/orders    # Compile <test> blocks & port mocks and run go test
 go run ./cmd/gwan graph --dir examples/orders   # Inspect Clean Architecture dependency graph
+go run ./cmd/gwan migrate status --dir .        # Inspect SQL migration files
 go run ./cmd/gwan dev --dir examples/orders     # Start incremental compiler, HMR proxy, and DevTools (/_gwan/devtools)
 go run ./cmd/gwan eject --dir examples/orders   # Verify standalone generated Go build & print eject guide
 go run ./cmd/gwan version                       # Print version

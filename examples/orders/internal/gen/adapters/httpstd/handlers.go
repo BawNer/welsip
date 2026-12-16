@@ -3,21 +3,44 @@ package httpstd
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/BawNer/gwan/runtime/gwanrt"
 	"orders/internal/gen/ports"
 )
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (sr *statusRecorder) WriteHeader(code int) {
+	sr.status = code
+	sr.ResponseWriter.WriteHeader(code)
+}
+
+func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sr := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next(sr, r)
+		gwanrt.DefaultMetrics.ObserveHTTP(method, routePath, sr.status, time.Since(start))
+	}
+}
 
 func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase, ordersListUC ports.OrdersListUseCase) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_gwan/health", func(w http.ResponseWriter, r *http.Request) {
 		gwanrt.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	mux.HandleFunc("GET /_gwan/live", gwanrt.DefaultHealth.LiveHandler())
+	mux.HandleFunc("GET /_gwan/ready", gwanrt.DefaultHealth.ReadyHandler())
+	mux.Handle("GET /metrics", gwanrt.DefaultMetrics.Handler())
 
 	_rlLim0, _rlWin0, _ := gwanrt.ParseRateLimit("120/m")
 	_rl0 := gwanrt.NewRateLimiter(_rlLim0, _rlWin0)
 	//line features/orders/create.gwan:1
-	mux.HandleFunc("POST /api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v1/orders", instrument("POST", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
 		if !_rl0.Allow(gwanrt.ClientIP(r)) {
 			gwanrt.WriteError(w, gwanrt.ErrRateLimited)
 			return
@@ -37,10 +60,10 @@ func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGe
 			return
 		}
 		gwanrt.WriteJSON(w, 201, out)
-	})
+	}))
 
 	//line features/orders/get.gwan:1
-	mux.HandleFunc("GET /api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/orders/{id}", instrument("GET", "/api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in ports.OrdersGetInput
 		in.ID = r.PathValue("id")
 		if err := in.Validate(); err != nil {
@@ -53,10 +76,10 @@ func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGe
 			return
 		}
 		gwanrt.WriteJSON(w, 200, out)
-	})
+	}))
 
 	//line features/orders/list.gwan:1
-	mux.HandleFunc("GET /api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/orders", instrument("GET", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
 		var in ports.OrdersListInput
 		in.Status = r.URL.Query().Get("status")
 		if err := in.Validate(); err != nil {
@@ -69,7 +92,7 @@ func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGe
 			return
 		}
 		gwanrt.WriteJSON(w, 200, out)
-	})
+	}))
 
 	return mux
 }

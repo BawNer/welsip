@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/BawNer/gwan/pkg/compiler"
 	"github.com/BawNer/gwan/pkg/dev"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 )
 
-const version = "0.4.0"
+const version = "0.5.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -40,6 +42,8 @@ func main() {
 		err = runDev(args)
 	case "graph":
 		err = runGraph(args)
+	case "migrate":
+		err = runMigrate(args)
 	case "eject":
 		err = runEject(args)
 	case "version", "-v", "--version":
@@ -196,6 +200,72 @@ func runTest(args []string) error {
 	return cmd.Run()
 }
 
+func runMigrate(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: gwan migrate <create|status> [flags]")
+	}
+	sub := args[0]
+	rest := args[1:]
+	switch sub {
+	case "create":
+		fs := flag.NewFlagSet("migrate create", flag.ContinueOnError)
+		dir := fs.String("dir", ".", "project root directory")
+		name, err := parseFlagsAndArg(fs, rest)
+		if err != nil {
+			return err
+		}
+		if name == "" {
+			return fmt.Errorf("usage: gwan migrate create <name> [--dir .]")
+		}
+		abs, err := filepath.Abs(*dir)
+		if err != nil {
+			return err
+		}
+		migDir := filepath.Join(abs, "migrations")
+		if err := os.MkdirAll(migDir, 0o755); err != nil {
+			return err
+		}
+		ts := time.Now().UTC().Format("20060102150405")
+		safe := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(name)), " ", "_")
+		fileName := fmt.Sprintf("%s_%s.sql", ts, safe)
+		outPath := filepath.Join(migDir, fileName)
+		tpl := fmt.Sprintf("-- Migration: %s\n-- Created at: %s\n\n", safe, time.Now().UTC().Format(time.RFC3339))
+		if err := os.WriteFile(outPath, []byte(tpl), 0o644); err != nil {
+			return err
+		}
+		fmt.Printf("Created migration %s\n", outPath)
+		return nil
+
+	case "status":
+		fs := flag.NewFlagSet("migrate status", flag.ContinueOnError)
+		dir := fs.String("dir", ".", "project root directory")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		abs, err := filepath.Abs(*dir)
+		if err != nil {
+			return err
+		}
+		migDir := filepath.Join(abs, "migrations")
+		migs, err := gwanrt.LoadMigrationsFromDir(migDir)
+		if err != nil {
+			return err
+		}
+		if len(migs) == 0 {
+			fmt.Printf("No migrations found in %s\n", migDir)
+			return nil
+		}
+		fmt.Printf("Migrations in %s (%d):\n", migDir, len(migs))
+		for _, m := range migs {
+			fmt.Printf("  - %s (%s)\n", m.Version, m.Name)
+		}
+		return nil
+
+	default:
+		return fmt.Errorf("unknown migrate subcommand %q (expected create or status)", sub)
+	}
+}
+
 func printUsage() {
 	fmt.Println(`gwan - Vue-inspired Clean Architecture Go framework
 
@@ -209,6 +279,7 @@ Commands:
   test     Compile .gwan SFC files (including <test> & mocks) and run go test
   dev      Start incremental compiler + zero-downtime hot-reload proxy + DevTools UI
   graph    Display Clean Architecture dependency graph & routes
+  migrate  Manage SQL migrations (create, status)
   eject    Compile and verify standalone Go sources for ejecting from gwan
   version  Print gwan version`)
 }

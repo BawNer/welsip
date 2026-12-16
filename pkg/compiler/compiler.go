@@ -11,6 +11,7 @@ import (
 	"github.com/BawNer/gwan/pkg/plugin"
 	"github.com/BawNer/gwan/pkg/plugin/httpstd"
 	"github.com/BawNer/gwan/pkg/plugin/memstore"
+	"github.com/BawNer/gwan/pkg/plugin/metrics"
 	"github.com/BawNer/gwan/pkg/plugin/openapi"
 	"github.com/BawNer/gwan/pkg/plugin/sqlstore"
 	"github.com/BawNer/gwan/pkg/sfc"
@@ -30,6 +31,7 @@ func DefaultRegistry() *plugin.Registry {
 	reg.Register(httpstd.New())
 	reg.Register(memstore.New())
 	reg.Register(openapi.New())
+	reg.Register(metrics.New())
 	reg.Register(sqlstore.New())
 	return reg
 }

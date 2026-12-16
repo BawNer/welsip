@@ -34,6 +34,7 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 	needsStrconv := false
 	needsAuth := false
 	needsRateLimit := false
+	hasMetrics := hasPlugin(ctx.Project.Plugins, "metrics")
 	for _, f := range routed {
 		if f.Route.Auth != "" {
 			needsAuth = true
@@ -60,12 +61,38 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 	if needsStrconv {
 		b.WriteString("\t\"strconv\"\n")
 	}
+	if hasMetrics {
+		b.WriteString("\t\"time\"\n")
+	}
 	b.WriteString("\n")
 	b.WriteString("\t\"github.com/BawNer/gwan/runtime/gwanrt\"\n")
 	if len(routed) > 0 {
 		b.WriteString(fmt.Sprintf("\t%q\n", portsImport))
 	}
 	b.WriteString(")\n\n")
+
+	if hasMetrics {
+		b.WriteString(`type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (sr *statusRecorder) WriteHeader(code int) {
+	sr.status = code
+	sr.ResponseWriter.WriteHeader(code)
+}
+
+func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sr := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next(sr, r)
+		gwanrt.DefaultMetrics.ObserveHTTP(method, routePath, sr.status, time.Since(start))
+	}
+}
+
+`)
+	}
 
 	// Constructor NewMux([auth gwanrt.Authenticator,] uc1 ports.XUseCase, ...) http.Handler
 	var params []string
@@ -80,7 +107,13 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 	b.WriteString("\tmux := http.NewServeMux()\n")
 	b.WriteString("\tmux.HandleFunc(\"GET /_gwan/health\", func(w http.ResponseWriter, r *http.Request) {\n")
 	b.WriteString("\t\tgwanrt.WriteJSON(w, http.StatusOK, map[string]string{\"status\": \"ok\"})\n")
-	b.WriteString("\t})\n\n")
+	b.WriteString("\t})\n")
+	b.WriteString("\tmux.HandleFunc(\"GET /_gwan/live\", gwanrt.DefaultHealth.LiveHandler())\n")
+	b.WriteString("\tmux.HandleFunc(\"GET /_gwan/ready\", gwanrt.DefaultHealth.ReadyHandler())\n")
+	if hasMetrics {
+		b.WriteString("\tmux.Handle(\"GET /metrics\", gwanrt.DefaultMetrics.Handler())\n")
+	}
+	b.WriteString("\n")
 
 	for idx, f := range routed {
 		ucVar := lowerFirst(f.Name) + "UC"
@@ -91,7 +124,12 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 			b.WriteString(fmt.Sprintf("\t%s := gwanrt.NewRateLimiter(_rlLim%d, _rlWin%d)\n", rlVar, idx, idx))
 		}
 		b.WriteString(fmt.Sprintf("\t//line %s:%d\n", f.RelPath, f.Route.Line))
-		b.WriteString(fmt.Sprintf("\tmux.HandleFunc(%q, func(w http.ResponseWriter, r *http.Request) {\n", pattern))
+		handlerFn := "func(w http.ResponseWriter, r *http.Request) {\n"
+		if hasMetrics {
+			b.WriteString(fmt.Sprintf("\tmux.HandleFunc(%q, instrument(%q, %q, %s", pattern, f.Route.Method, f.Route.Path, handlerFn))
+		} else {
+			b.WriteString(fmt.Sprintf("\tmux.HandleFunc(%q, %s", pattern, handlerFn))
+		}
 		if f.Route.RateLimit != "" {
 			b.WriteString(fmt.Sprintf("\t\tif !%s.Allow(gwanrt.ClientIP(r)) {\n", rlVar))
 			b.WriteString("\t\t\tgwanrt.WriteError(w, gwanrt.ErrRateLimited)\n")
@@ -148,7 +186,11 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 		b.WriteString("\t\t\treturn\n")
 		b.WriteString("\t\t}\n")
 		b.WriteString(fmt.Sprintf("\t\tgwanrt.WriteJSON(w, %d, out)\n", f.Route.Status))
-		b.WriteString("\t})\n\n")
+		if hasMetrics {
+			b.WriteString("\t}))\n\n")
+		} else {
+			b.WriteString("\t})\n\n")
+		}
 	}
 
 	b.WriteString("\treturn mux\n")
@@ -216,4 +258,13 @@ func lowerFirst(s string) string {
 		return s
 	}
 	return strings.ToLower(s[:1]) + s[1:]
+}
+
+func hasPlugin(plugins []string, target string) bool {
+	for _, p := range plugins {
+		if p == target {
+			return true
+		}
+	}
+	return false
 }

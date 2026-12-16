@@ -2,10 +2,16 @@ package gwanrt
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -222,5 +228,157 @@ func TestEventBusAndCronWorker(t *testing.T) {
 	w.Start(ctx)
 	if ticks.Load() < 1 {
 		t.Fatalf("expected at least 1 cron tick, got %d", ticks.Load())
+	}
+}
+
+func TestMetricsPrometheusOutput(t *testing.T) {
+	reg := NewMetricsRegistry()
+	reg.ObserveHTTP("GET", "/api/v1/orders", 200, 12*time.Millisecond)
+	reg.ObserveHTTP("GET", "/api/v1/orders", 200, 8*time.Millisecond)
+	reg.IncCache(true)
+	reg.IncCache(false)
+	reg.IncCron("cleanup", false)
+
+	rec := httptest.NewRecorder()
+	reg.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`gwan_http_requests_total{method="GET",path="/api/v1/orders",status="200"} 2`,
+		`gwan_cache_requests_total{result="hit"} 1`,
+		`gwan_cache_requests_total{result="miss"} 1`,
+		`gwan_cron_runs_total{worker="cleanup",status="ok"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("expected %q in prometheus output:\n%s", want, body)
+		}
+	}
+}
+
+func TestHealthRegistry(t *testing.T) {
+	hr := NewHealthRegistry()
+	recLive := httptest.NewRecorder()
+	hr.LiveHandler().ServeHTTP(recLive, httptest.NewRequest(http.MethodGet, "/_gwan/live", nil))
+	if recLive.Code != http.StatusOK {
+		t.Fatalf("expected 200 live, got %d", recLive.Code)
+	}
+
+	hr.Register("cache", func(ctx context.Context) error { return nil })
+	recOK := httptest.NewRecorder()
+	hr.ReadyHandler().ServeHTTP(recOK, httptest.NewRequest(http.MethodGet, "/_gwan/ready", nil))
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 ready, got %d", recOK.Code)
+	}
+
+	hr.Register("db", func(ctx context.Context) error { return errors.New("conn refused") })
+	recFail := httptest.NewRecorder()
+	hr.ReadyHandler().ServeHTTP(recFail, httptest.NewRequest(http.MethodGet, "/_gwan/ready", nil))
+	if recFail.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 not ready, got %d", recFail.Code)
+	}
+}
+
+type stubSQLState struct {
+	mu      sync.Mutex
+	applied map[string]string
+	execLog []string
+}
+
+type stubDriver struct{ state *stubSQLState }
+
+func (d *stubDriver) Open(name string) (driver.Conn, error) { return &stubConn{state: d.state}, nil }
+
+type stubConn struct{ state *stubSQLState }
+
+func (c *stubConn) Prepare(query string) (driver.Stmt, error) { return nil, errors.New("unsupported") }
+func (c *stubConn) Close() error                              { return nil }
+func (c *stubConn) Begin() (driver.Tx, error)                 { return &stubTx{}, nil }
+
+func (c *stubConn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
+	c.state.execLog = append(c.state.execLog, query)
+	if strings.Contains(query, "INSERT INTO gwan_migrations") && len(args) >= 3 {
+		ver, _ := args[0].Value.(string)
+		ts, _ := args[2].Value.(string)
+		c.state.applied[ver] = ts
+	}
+	return driver.RowsAffected(1), nil
+}
+
+func (c *stubConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
+	var rows [][]driver.Value
+	for ver, ts := range c.state.applied {
+		rows = append(rows, []driver.Value{ver, ts})
+	}
+	return &stubRows{rows: rows}, nil
+}
+
+type stubTx struct{}
+
+func (t *stubTx) Commit() error   { return nil }
+func (t *stubTx) Rollback() error { return nil }
+
+type stubRows struct {
+	rows [][]driver.Value
+	idx  int
+}
+
+func (r *stubRows) Columns() []string { return []string{"version", "applied_at"} }
+func (r *stubRows) Close() error      { return nil }
+func (r *stubRows) Next(dest []driver.Value) error {
+	if r.idx >= len(r.rows) {
+		return io.EOF
+	}
+	copy(dest, r.rows[r.idx])
+	r.idx++
+	return nil
+}
+
+var (
+	registerStubOnce sync.Once
+	sharedStubState  = &stubSQLState{applied: map[string]string{}}
+)
+
+func TestMigratorWithStubDriver(t *testing.T) {
+	registerStubOnce.Do(func() {
+		sql.Register("gwanstub", &stubDriver{state: sharedStubState})
+	})
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "001_init.sql"), []byte("CREATE TABLE t (id TEXT);"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "002_idx.sql"), []byte("CREATE INDEX idx_t ON t(id);"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	migs, err := LoadMigrationsFromDir(dir)
+	if err != nil || len(migs) != 2 {
+		t.Fatalf("LoadMigrationsFromDir got len=%d err=%v", len(migs), err)
+	}
+
+	db, err := sql.Open("gwanstub", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	mig := &Migrator{DB: db}
+	applied, err := mig.Up(context.Background(), migs)
+	if err != nil || len(applied) != 2 {
+		t.Fatalf("first Up got applied=%v err=%v", applied, err)
+	}
+	applied2, err := mig.Up(context.Background(), migs)
+	if err != nil || len(applied2) != 0 {
+		t.Fatalf("second Up should be idempotent, got applied=%v err=%v", applied2, err)
+	}
+	st, err := mig.Status(context.Background(), migs)
+	if err != nil || len(st) != 2 || !st[0].Applied || !st[1].Applied {
+		t.Fatalf("unexpected Status: %+v err=%v", st, err)
 	}
 }
