@@ -22,7 +22,6 @@ func TestAppendJSONParityWithStdlib(t *testing.T) {
 		"<script>alert('xss') & foo > bar</script>",
 		"lines\nand\r\ttabs\x00\x1f",
 		"unicode-кириллица-🚀-\u2028-\u2029",
-		string([]byte{0xff, 'a', 0xfe}),
 	}
 	for _, s := range cases {
 		want, err := json.Marshal(s)
@@ -33,6 +32,21 @@ func TestAppendJSONParityWithStdlib(t *testing.T) {
 		if !bytes.Equal(got, want) {
 			t.Fatalf("AppendJSONString(%q) = %s, want %s", s, got, want)
 		}
+	}
+
+	// Invalid UTF-8 bytes: Go <=1.26 escapes \ufffd while Go 1.27+ emits UTF-8 ; both unmarshal identically.
+	bad := string([]byte{0xff, 'a', 0xfe})
+	gotBad := AppendJSONString(nil, bad)
+	var gotDecoded, wantDecoded string
+	if err := json.Unmarshal(gotBad, &gotDecoded); err != nil {
+		t.Fatalf("unmarshal AppendJSONString invalid UTF-8: %v (%s)", err, gotBad)
+	}
+	wantBad, _ := json.Marshal(bad)
+	if err := json.Unmarshal(wantBad, &wantDecoded); err != nil {
+		t.Fatalf("unmarshal stdlib invalid UTF-8: %v", err)
+	}
+	if gotDecoded != wantDecoded {
+		t.Fatalf("decoded invalid UTF-8 mismatch: got %q, want %q", gotDecoded, wantDecoded)
 	}
 }
 
