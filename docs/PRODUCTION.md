@@ -1,4 +1,4 @@
-# Production Guide (`welsip` v1.4)
+# Production Guide (`welsip` v1.5)
 
 ## 1. Built-in Production Middleware
 Every server built via `di.BuildApp()` automatically wraps its HTTP handler with (unless `di.WithoutDefaultMiddleware()` is passed for embedded router mounting):
@@ -37,6 +37,7 @@ When embedding `di.BuildApp` in your own `main.go`:
 app := di.BuildApp(
   di.WithBillingClient(billingClient),
   di.WithMaxBodyBytes(1 << 20),
+  di.WithMaxMultipartBytes(10 << 20),
   di.WithRateLimitStore(redisLimiter),
   di.WithTrustedProxies("10.0.0.0/8"),
   di.WithErrorWriter(customErrorWriter),

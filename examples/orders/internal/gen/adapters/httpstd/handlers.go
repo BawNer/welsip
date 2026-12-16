@@ -54,8 +54,9 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 	_rlLim0, _rlWin0, _ := welsiprt.ParseRateLimit("120/m")
 	//line features/orders/create.wsp:1
 	mux.HandleFunc("POST /api/v1/orders", instrument("POST", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		_meta := welsiprt.NewResponseMeta()
-		r = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))
+		_rs := welsiprt.NewRequestState()
+		_meta := _rs.Meta
+		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		if _rlErr := welsiprt.CheckRateLimit(w, r, rlStore, "POST /api/v1/orders", _rlLim0, _rlWin0, welsiprt.RateLimitKeyByIP(cfg.TrustedProxies)); _rlErr != nil {
 			_meta.ApplyHeadersAndCookies(w)
 			errWriter(w, r, _rlErr)
@@ -65,9 +66,6 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 		if err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {
 			errWriter(w, r, err)
 			return
-		}
-		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
-			_norm.Normalize()
 		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
@@ -84,13 +82,11 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 
 	//line features/orders/get.wsp:1
 	mux.HandleFunc("GET /api/v1/orders/{id}", instrument("GET", "/api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_meta := welsiprt.NewResponseMeta()
-		r = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))
+		_rs := welsiprt.NewRequestState()
+		_meta := _rs.Meta
+		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersGetInput
 		in.ID = r.PathValue("id")
-		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
-			_norm.Normalize()
-		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return
@@ -106,13 +102,11 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 
 	//line features/orders/list.wsp:1
 	mux.HandleFunc("GET /api/v1/orders", instrument("GET", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		_meta := welsiprt.NewResponseMeta()
-		r = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))
+		_rs := welsiprt.NewRequestState()
+		_meta := _rs.Meta
+		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersListInput
 		in.Status = r.URL.Query().Get("status")
-		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
-			_norm.Normalize()
-		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return

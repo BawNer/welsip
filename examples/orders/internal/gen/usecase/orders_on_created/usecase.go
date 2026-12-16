@@ -28,7 +28,8 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 	prevTrace := run
 	run = func(ctx context.Context) error { return welsiprt.Trace(ctx, "orders.on_created", prevTrace) }
 	if err := run(ctx); err != nil {
-		return Output{}, err
+		var _zero Output
+		return _zero, err
 	}
 	return out, nil
 }

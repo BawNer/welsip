@@ -99,5 +99,10 @@ func TestRuntimeAPICompatibilityContract(t *testing.T) {
 	var _ func([]ValidationIssue) *ValidationError = NewValidationIssues
 	var _ func(string) bool = IsValidEmail
 	_ = ValidationIssue{}
+
+	// v1.5.0 API contracts
+	var _ func() *RequestState = NewRequestState
+	var _ func(context.Context, *RequestState) context.Context = WithRequestState
+	var _ func(context.Context) (*RequestState, bool) = RequestStateFromCtx
 	_ = ctx
 }

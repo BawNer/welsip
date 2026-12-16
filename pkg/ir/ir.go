@@ -136,6 +136,7 @@ type Route struct {
 	RateLimitBy    string
 	Content        string
 	MaxMemory      string
+	MaxBody        string
 	Response       string
 	AllowEmptyBody bool
 	Line           int
@@ -166,12 +167,26 @@ type ContractImport struct {
 	Path  string
 }
 
-// Contract represents <contract> with input and output DTO fields.
+// Contract represents <contract> with input and output DTO fields (or a direct OutputType alias).
 type Contract struct {
 	Input           []Field
 	Output          []Field
+	OutputType      string // optional direct Go type alias (e.g. "[]guild.Guild" or "guild.Guild")
 	Imports         []string
 	ExplicitImports []ContractImport
+}
+
+// HasNormalize reports whether any input field triggers generated Input.Normalize().
+func (c *Contract) HasNormalize() bool {
+	if c == nil {
+		return false
+	}
+	for _, fld := range c.Input {
+		if len(fld.Normalize) > 0 && (fld.Type == "string" || fld.Type == "*string" || fld.Type == "welsiprt.Nullable[string]") {
+			return true
+		}
+	}
+	return false
 }
 
 // StoreDef represents <store port="..." entity="..." key="..." />.

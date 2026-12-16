@@ -162,8 +162,21 @@ func ParseContract(file string, blk sfc.Block) (*Contract, error) {
 				mode = "input"
 				sectionStart = lineNum + 1
 			case line == "output {" || strings.HasPrefix(line, "output{"):
+				if c.OutputType != "" {
+					return nil, fmt.Errorf("%s:%d: duplicate output declaration in <contract>", file, lineNum)
+				}
 				mode = "output"
 				sectionStart = lineNum + 1
+			case strings.HasPrefix(line, "output ") && !strings.HasSuffix(line, "{"):
+				if c.OutputType != "" || len(c.Output) > 0 {
+					return nil, fmt.Errorf("%s:%d: duplicate output declaration in <contract>", file, lineNum)
+				}
+				outType := strings.TrimSpace(strings.TrimPrefix(line, "output"))
+				if outType == "" {
+					return nil, fmt.Errorf("%s:%d: expected type expression after 'output'", file, lineNum)
+				}
+				c.OutputType = outType
+				detectImports(outType, importSet)
 			case line == "import (" || line == "import(":
 				mode = "import"
 				sectionStart = lineNum + 1
@@ -246,6 +259,12 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 			return nil, fmt.Errorf("%s:%d: invalid <route> maxMemory %q: %w", file, blk.TagLine, maxMemory, err)
 		}
 	}
+	maxBody := strings.TrimSpace(blk.Attrs["maxBody"])
+	if maxBody != "" {
+		if _, err := welsiprt.ParseSizeBytes(maxBody); err != nil {
+			return nil, fmt.Errorf("%s:%d: invalid <route> maxBody %q: %w", file, blk.TagLine, maxBody, err)
+		}
+	}
 	response := strings.ToLower(strings.TrimSpace(blk.Attrs["response"]))
 	switch response {
 	case "", "json", "stream":
@@ -269,6 +288,7 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 		RateLimitBy:    rateLimitBy,
 		Content:        content,
 		MaxMemory:      maxMemory,
+		MaxBody:        maxBody,
 		Response:       response,
 		AllowEmptyBody: allowEmptyBody,
 		Line:           blk.TagLine,

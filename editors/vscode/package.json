@@ -2,7 +2,7 @@
   "name": "welsip-vscode",
   "displayName": "welsip (.wsp SFC)",
   "description": "Syntax highlighting, snippets, and LSP integration for welsip Single-File Components (.wsp)",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": "BawNer",
   "license": "MIT",
   "engines": {

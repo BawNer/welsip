@@ -93,6 +93,55 @@ type ResponseMeta struct {
 }
 
 type responseMetaCtxKey struct{}
+type requestStateCtxKey struct{}
+
+// RequestState bundles per-request metadata (ResponseMeta and authenticated Claims) into a single
+// context value so generated HTTP handlers perform only one context.WithValue allocation per request.
+type RequestState struct {
+	Meta   *ResponseMeta
+	mu     sync.RWMutex
+	claims *Claims
+}
+
+// NewRequestState creates a RequestState initialized with a fresh ResponseMeta.
+func NewRequestState() *RequestState {
+	return &RequestState{Meta: NewResponseMeta()}
+}
+
+// WithRequestState attaches rs to ctx.
+func WithRequestState(ctx context.Context, rs *RequestState) context.Context {
+	return context.WithValue(ctx, requestStateCtxKey{}, rs)
+}
+
+// RequestStateFromCtx retrieves RequestState from ctx, if present.
+func RequestStateFromCtx(ctx context.Context) (*RequestState, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	rs, ok := ctx.Value(requestStateCtxKey{}).(*RequestState)
+	return rs, ok && rs != nil
+}
+
+// SetClaims stores authenticated caller Claims on rs.
+func (rs *RequestState) SetClaims(c *Claims) {
+	if rs == nil {
+		return
+	}
+	rs.mu.Lock()
+	rs.claims = c
+	rs.mu.Unlock()
+}
+
+// Claims retrieves the authenticated caller Claims stored on rs.
+func (rs *RequestState) Claims() *Claims {
+	if rs == nil {
+		return nil
+	}
+	rs.mu.RLock()
+	c := rs.claims
+	rs.mu.RUnlock()
+	return c
+}
 
 // NewResponseMeta constructs an empty ResponseMeta.
 func NewResponseMeta() *ResponseMeta {
@@ -106,8 +155,16 @@ func WithResponseMeta(ctx context.Context, m *ResponseMeta) context.Context {
 
 // ResponseMetaFromCtx retrieves ResponseMeta from ctx, if present.
 func ResponseMetaFromCtx(ctx context.Context) (*ResponseMeta, bool) {
-	m, ok := ctx.Value(responseMetaCtxKey{}).(*ResponseMeta)
-	return m, ok && m != nil
+	if ctx == nil {
+		return nil, false
+	}
+	if m, ok := ctx.Value(responseMetaCtxKey{}).(*ResponseMeta); ok && m != nil {
+		return m, true
+	}
+	if rs, ok := RequestStateFromCtx(ctx); ok && rs.Meta != nil {
+		return rs.Meta, true
+	}
+	return nil, false
 }
 
 // SetStatus overrides the route's default HTTP status code for the current response (e.g. 200 vs 201).

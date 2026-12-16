@@ -1,0 +1,5 @@
+{
+  "module": "github.com/BawNer/welsip/benchmarks/welsipapp",
+  "addr": ":8080",
+  "plugins": ["httpstd"]
+}

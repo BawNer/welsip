@@ -199,6 +199,14 @@ func emitUseCasePorts(proj *ir.Project) string {
 				needsRuntime = true
 			}
 		}
+		if f.Contract.OutputType != "" {
+			if strings.Contains(f.Contract.OutputType, "domain.") {
+				hasDomainRef = true
+			}
+			if strings.Contains(f.Contract.OutputType, "welsiprt.") {
+				needsRuntime = true
+			}
+		}
 	}
 	if needsRuntime {
 		impSet["github.com/BawNer/welsip/runtime/welsiprt"] = struct{}{}
@@ -267,13 +275,17 @@ func emitUseCasePorts(proj *ir.Project) string {
 		}
 		b.WriteString("\treturn nil\n}\n\n")
 
-		b.WriteString(fmt.Sprintf("type %s struct {\n", outName))
-		if f.Contract != nil {
-			for _, fld := range f.Contract.Output {
-				b.WriteString(fmt.Sprintf("\t%s %s `json:%q`\n", fld.Name, fld.Type, fld.EffectiveJSONTag()))
+		if f.Contract != nil && f.Contract.OutputType != "" {
+			b.WriteString(fmt.Sprintf("type %s = %s\n\n", outName, f.Contract.OutputType))
+		} else {
+			b.WriteString(fmt.Sprintf("type %s struct {\n", outName))
+			if f.Contract != nil {
+				for _, fld := range f.Contract.Output {
+					b.WriteString(fmt.Sprintf("\t%s %s `json:%q`\n", fld.Name, fld.Type, fld.EffectiveJSONTag()))
+				}
 			}
+			b.WriteString("}\n\n")
 		}
-		b.WriteString("}\n\n")
 
 		b.WriteString(fmt.Sprintf("type %s interface {\n", ucName))
 		b.WriteString(fmt.Sprintf("\tExecute(ctx context.Context, in %s) (%s, error)\n", inName, outName))
@@ -593,7 +605,8 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 		b.WriteString(fmt.Sprintf("\t\t_ck := fmt.Sprintf(\"%s:%%v\", %s)\n", feat.Name, keyPart))
 		b.WriteString(fmt.Sprintf("\t\t_res, _cerr := welsiprt.Cached[Output](ctx, uc.cache, _ck, %d*time.Nanosecond, func(ctx context.Context) (Output, error) {\n", cacheTTL.Nanoseconds()))
 		b.WriteString("\t\t\tif err := prevCache(ctx); err != nil {\n")
-		b.WriteString("\t\t\t\treturn Output{}, err\n")
+		b.WriteString("\t\t\t\tvar _zero Output\n")
+		b.WriteString("\t\t\t\treturn _zero, err\n")
 		b.WriteString("\t\t\t}\n")
 		b.WriteString("\t\t\treturn out, nil\n")
 		b.WriteString("\t\t})\n")
@@ -609,7 +622,8 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 		b.WriteString(fmt.Sprintf("\trun = func(ctx context.Context) error { return welsiprt.Trace(ctx, %q, prevTrace) }\n", traceName))
 	}
 	b.WriteString("\tif err := run(ctx); err != nil {\n")
-	b.WriteString("\t\treturn Output{}, err\n")
+	b.WriteString("\t\tvar _zero Output\n")
+	b.WriteString("\t\treturn _zero, err\n")
 	b.WriteString("\t}\n")
 	b.WriteString("\treturn out, nil\n")
 	b.WriteString("}\n\n")
@@ -877,6 +891,7 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		"WithoutInternalRoutes":    true,
 		"WithBasePath":             true,
 		"WithMaxBodyBytes":         true,
+		"WithMaxMultipartBytes":    true,
 	}
 
 	var orderedProviders []*diProviderEntry
@@ -972,6 +987,7 @@ type appOptions struct {
 	disableInternalRoutes    bool
 	basePath                 string
 	maxBodyBytes             int64
+	maxMultipartBytes        int64
 `)
 	for _, e := range orderedProviders {
 		b.WriteString(fmt.Sprintf("\t%s %s\n", e.Field, e.PortType))
@@ -1069,6 +1085,12 @@ func WithBasePath(prefix string) AppOption {
 func WithMaxBodyBytes(limit int64) AppOption {
 	return func(o *appOptions) {
 		o.maxBodyBytes = limit
+	}
+}
+
+func WithMaxMultipartBytes(limit int64) AppOption {
+	return func(o *appOptions) {
+		o.maxMultipartBytes = limit
 	}
 }
 
@@ -1218,6 +1240,7 @@ func BuildApp(opts ...AppOption) *App {
 		TrustedProxies:        cfg.trustedProxies,
 		DisableInternalRoutes: cfg.disableInternalRoutes,
 		MaxBodyBytes:          cfg.maxBodyBytes,
+		MaxMultipartBytes:     cfg.maxMultipartBytes,
 	}
 	_ = httpCfg
 `)

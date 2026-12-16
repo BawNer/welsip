@@ -86,8 +86,9 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 		rpcPath := fmt.Sprintf("/rpc/%s.%s/%s", pkgProto, f.RPC.Service, f.RPC.Method)
 		b.WriteString(fmt.Sprintf("\t//line %s:%d\n", f.RelPath, f.RPC.Line))
 		b.WriteString(fmt.Sprintf("\tmux.HandleFunc(\"POST %s\", func(w http.ResponseWriter, r *http.Request) {\n", rpcPath))
-		b.WriteString("\t\t_meta := welsiprt.NewResponseMeta()\n")
-		b.WriteString("\t\tr = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))\n")
+		b.WriteString("\t\t_rs := welsiprt.NewRequestState()\n")
+		b.WriteString("\t\t_meta := _rs.Meta\n")
+		b.WriteString("\t\tr = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))\n")
 		b.WriteString(fmt.Sprintf("\t\tvar in ports.%sInput\n", f.Name))
 		if f.Contract != nil && len(f.Contract.Input) > 0 {
 			bodyTags := map[string]bool{}
@@ -123,9 +124,9 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 				b.WriteString("\t\t\treturn\n")
 				b.WriteString("\t\t}\n")
 			}
-			b.WriteString("\t\tif _norm, ok := any(&in).(interface{ Normalize() }); ok {\n")
-			b.WriteString("\t\t\t_norm.Normalize()\n")
-			b.WriteString("\t\t}\n")
+			if f.Contract.HasNormalize() {
+				b.WriteString("\t\t\tin.Normalize()\n")
+			}
 			b.WriteString("\t\tif err := in.Validate(); err != nil {\n")
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
@@ -137,6 +138,9 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 		b.WriteString("\t\t\terrWriter(w, r, err)\n")
 		b.WriteString("\t\t\treturn\n")
 		b.WriteString("\t\t}\n")
+		if f.Contract != nil && strings.HasPrefix(strings.TrimSpace(f.Contract.OutputType), "[]") {
+			b.WriteString(fmt.Sprintf("\t\tif out == nil {\n\t\t\tout = ports.%sOutput{}\n\t\t}\n", f.Name))
+		}
 		b.WriteString("\t\t_meta.WriteResponse(w, http.StatusOK, out)\n")
 		b.WriteString("\t})\n\n")
 	}

@@ -37,7 +37,8 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 		_ck := fmt.Sprintf("OrdersGet:%v", in.ID)
 		_res, _cerr := welsiprt.Cached[Output](ctx, uc.cache, _ck, 30000000000*time.Nanosecond, func(ctx context.Context) (Output, error) {
 			if err := prevCache(ctx); err != nil {
-				return Output{}, err
+				var _zero Output
+				return _zero, err
 			}
 			return out, nil
 		})
@@ -50,7 +51,8 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 	prevTrace := run
 	run = func(ctx context.Context) error { return welsiprt.Trace(ctx, "orders.get", prevTrace) }
 	if err := run(ctx); err != nil {
-		return Output{}, err
+		var _zero Output
+		return _zero, err
 	}
 	return out, nil
 }

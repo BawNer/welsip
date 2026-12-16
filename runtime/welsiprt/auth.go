@@ -38,8 +38,18 @@ func WithClaims(ctx context.Context, c *Claims) context.Context {
 
 // ClaimsFromCtx retrieves Claims from ctx, if present.
 func ClaimsFromCtx(ctx context.Context) (*Claims, bool) {
-	c, ok := ctx.Value(claimsCtxKey{}).(*Claims)
-	return c, ok && c != nil
+	if ctx == nil {
+		return nil, false
+	}
+	if c, ok := ctx.Value(claimsCtxKey{}).(*Claims); ok && c != nil {
+		return c, true
+	}
+	if rs, ok := RequestStateFromCtx(ctx); ok {
+		if c := rs.Claims(); c != nil {
+			return c, true
+		}
+	}
+	return nil, false
 }
 
 // Authorizer evaluates whether authenticated claims satisfy a route auth rule (including resource-scoped rules).

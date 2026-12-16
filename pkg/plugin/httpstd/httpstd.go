@@ -161,8 +161,9 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		} else {
 			b.WriteString(fmt.Sprintf("\tmux.HandleFunc(%q, %s", pattern, handlerFn))
 		}
-		b.WriteString("\t\t_meta := welsiprt.NewResponseMeta()\n")
-		b.WriteString("\t\tr = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))\n")
+		b.WriteString("\t\t_rs := welsiprt.NewRequestState()\n")
+		b.WriteString("\t\t_meta := _rs.Meta\n")
+		b.WriteString("\t\tr = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))\n")
 
 		isUserRL := f.Route.RateLimitBy == "user" || f.Route.RateLimitBy == "user_or_ip"
 		if f.Route.RateLimit != "" && !isUserRL {
@@ -184,7 +185,7 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 			b.WriteString("\t\t\terrWriter(w, r, _roleErr)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
-			b.WriteString("\t\tr = r.WithContext(welsiprt.WithClaims(r.Context(), _claims))\n")
+			b.WriteString("\t\t_rs.SetClaims(_claims)\n")
 		}
 		if f.Route.RateLimit != "" && isUserRL {
 			keyFn := "welsiprt.RateLimitKeyByUserOrIP(cfg.TrustedProxies)"
@@ -216,6 +217,13 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 			}
 		}
 
+		routeMaxBodyExpr := ""
+		if f.Route.MaxBody != "" {
+			if parsed, err := welsiprt.ParseSizeBytes(f.Route.MaxBody); err == nil && parsed > 0 {
+				routeMaxBodyExpr = fmt.Sprintf("%d", parsed)
+			}
+		}
+
 		if isMP {
 			maxMem := int64(32 << 20)
 			if f.Route.MaxMemory != "" {
@@ -223,7 +231,11 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 					maxMem = parsed
 				}
 			}
-			b.WriteString(fmt.Sprintf("\t\tif err := welsiprt.ParseMultipartFormWithLimit(w, r, %d, cfg.MaxBodyBytes); err != nil {\n", maxMem))
+			mpLimitExpr := "cfg.MaxMultipartBytes"
+			if routeMaxBodyExpr != "" {
+				mpLimitExpr = routeMaxBodyExpr
+			}
+			b.WriteString(fmt.Sprintf("\t\tif err := welsiprt.ParseMultipartFormWithLimit(w, r, %d, %s); err != nil {\n", maxMem, mpLimitExpr))
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
@@ -232,7 +244,11 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 			if f.Route.Method == "PATCH" || f.Route.AllowEmptyBody {
 				decodeFn = "welsiprt.DecodeJSONOptionalWithLimit"
 			}
-			b.WriteString(fmt.Sprintf("\t\tif err := %s(w, r, &in, cfg.MaxBodyBytes); err != nil {\n", decodeFn))
+			jsonLimitExpr := "cfg.MaxBodyBytes"
+			if routeMaxBodyExpr != "" {
+				jsonLimitExpr = routeMaxBodyExpr
+			}
+			b.WriteString(fmt.Sprintf("\t\tif err := %s(w, r, &in, %s); err != nil {\n", decodeFn, jsonLimitExpr))
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
@@ -246,9 +262,9 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		}
 
 		if f.Contract != nil {
-			b.WriteString("\t\tif _norm, ok := any(&in).(interface{ Normalize() }); ok {\n")
-			b.WriteString("\t\t\t_norm.Normalize()\n")
-			b.WriteString("\t\t}\n")
+			if f.Contract.HasNormalize() {
+				b.WriteString("\t\tin.Normalize()\n")
+			}
 			b.WriteString("\t\tif err := in.Validate(); err != nil {\n")
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
@@ -261,6 +277,9 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 		b.WriteString("\t\t\terrWriter(w, r, err)\n")
 		b.WriteString("\t\t\treturn\n")
 		b.WriteString("\t\t}\n")
+		if f.Contract != nil && strings.HasPrefix(strings.TrimSpace(f.Contract.OutputType), "[]") {
+			b.WriteString(fmt.Sprintf("\t\tif out == nil {\n\t\t\tout = ports.%sOutput{}\n\t\t}\n", f.Name))
+		}
 		b.WriteString(fmt.Sprintf("\t\t_meta.WriteResponse(w, %d, out)\n", f.Route.Status))
 		if hasMetrics {
 			b.WriteString("\t}))\n\n")

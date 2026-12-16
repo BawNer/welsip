@@ -76,7 +76,7 @@ app := di.BuildApp(
 
 ## 3. Custom `ErrorWriter` & Multi-Field Errors
 
-- Override `MaxBodyBytes` via `di.WithMaxBodyBytes(1 << 20)` (uses `http.MaxBytesReader`, returning `413 welsiprt.ErrBodyTooLarge` inside handlers *after* `CSRFMiddleware`, removing the need for separate body-size middleware).
+- Override JSON vs multipart body limits separately via `di.WithMaxBodyBytes(1 << 20)` (JSON only) and `di.WithMaxMultipartBytes(10 << 20)` (multipart only), or set per-route `maxBody="5MB"` on `<route>` — returning `413 welsiprt.ErrBodyTooLarge` inside handlers *after* `CSRFMiddleware`.
 - Override the error JSON shape (`welsiprt.ErrorWriter`) via `di.WithErrorWriter(...)` and `di.WithAuthErrorHandler(...)`:
 - Body decode failures return distinct typed sentinel errors (`welsiprt.ErrInvalidJSON`, `welsiprt.ErrBodyTooLarge` for `413` / `MaxBytesError`, `welsiprt.ErrInvalidMultipart`) checkable with `errors.Is`, avoiding any ambiguity with a body field named `body`.
 - Compiled `Input.Validate()` aggregates **all** failing fields into `*welsiprt.ValidationError` (`Fields map[string]string` + `Issues []welsiprt.ValidationIssue`), supporting both per-field custom messages in `.wsp` (`@min(2, "...")`, `@msg("...")`) and global rule-based translation (`Rule`, `Param`, `Field`) in `ErrorWriter`, while `DomainError.Is` preserves sentinel matching on `WithField`/`WithFields`/`WithMessage` clones.

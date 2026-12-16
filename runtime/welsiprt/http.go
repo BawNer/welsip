@@ -137,6 +137,7 @@ type HTTPMuxConfig struct {
 	TrustedProxies        []netip.Prefix
 	DisableInternalRoutes bool
 	MaxBodyBytes          int64
+	MaxMultipartBytes     int64
 }
 
 type errorEnvelope struct {

@@ -2,6 +2,11 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.5.0 — 2026-12-16
+- **Separate JSON & Multipart Body Limits + Per-Route `maxBody`**: Added `HTTPMuxConfig.MaxMultipartBytes` (`di.WithMaxMultipartBytes`), exempted `content="multipart"` routes from the JSON `MaxBodyBytes` cap, and added `<route maxBody="5MB" />` for per-endpoint overrides.
+- **Direct Go DTO & Top-Level JSON Array `output`**: Added `output []pkg.Type` / `output pkg.Type` in `<contract>` (emitting Go type aliases in `ports/usecases.go`, generic `var _zero Output` returns in `usecase`, OpenAPI `type: array` schemas, and automatic `[]` serialization for `nil` slices instead of `null`).
+- **Hot-Path Codegen Optimizations**: Added `welsiprt.RequestState` bundling `ResponseMeta` + `Claims` into a single `r.WithContext(...)` per HTTP request, and replaced universal runtime `interface{ Normalize() }` type assertions with compile-time static `in.Normalize()` calls emitted only for routes that declare `@normalize(...)`.
+
 ## v1.4.0 — 2026-12-16
 - **Configurable `MaxBodyBytes` (`413 ErrBodyTooLarge`)**: Added `HTTPMuxConfig.MaxBodyBytes` and `di.WithMaxBodyBytes(limit)` backed by `http.MaxBytesReader` inside `DecodeJSONWithLimit`, `DecodeJSONOptionalWithLimit`, and `ParseMultipartFormWithLimit` (replacing silent `io.LimitReader` truncation so oversized JSON/multipart bodies return `413` after `CSRFMiddleware`).
 - **Localized & Custom Validation in `<contract>`**: Added `welsiprt.ValidationIssue` (`Field`, `Rule`, `Param`, `Message`) and `NewValidationIssues` for global rule translation in `ErrorWriter`, plus shorthand annotations `@required("...")`, `@min(n, "...")`, `@max(n, "...")`, `@email("...")` (`welsiprt.IsValidEmail`), field-level `@msg("...")`, pointer/`welsiprt.Nullable[string]` validation, and rune-accurate (`utf8.RuneCountInString`) length checks.

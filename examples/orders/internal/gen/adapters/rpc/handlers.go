@@ -20,15 +20,13 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 	}
 	//line features/orders/create.wsp:3
 	mux.HandleFunc("POST /rpc/orders.v1.OrdersService/CreateOrder", func(w http.ResponseWriter, r *http.Request) {
-		_meta := welsiprt.NewResponseMeta()
-		r = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))
+		_rs := welsiprt.NewRequestState()
+		_meta := _rs.Meta
+		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersCreateInput
 		if err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {
 			errWriter(w, r, err)
 			return
-		}
-		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
-			_norm.Normalize()
 		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
@@ -45,8 +43,9 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 
 	//line features/orders/get.wsp:3
 	mux.HandleFunc("POST /rpc/orders.v1.OrdersService/GetOrder", func(w http.ResponseWriter, r *http.Request) {
-		_meta := welsiprt.NewResponseMeta()
-		r = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))
+		_rs := welsiprt.NewRequestState()
+		_meta := _rs.Meta
+		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersGetInput
 		var _rpcIn struct {
 			ports.OrdersGetInput
@@ -58,9 +57,6 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 		}
 		in = _rpcIn.OrdersGetInput
 		in.ID = _rpcIn.ID
-		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
-			_norm.Normalize()
-		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return

@@ -75,7 +75,7 @@ func (s *Server) handle(req RequestMessage) bool {
 			},
 			"serverInfo": map[string]any{
 				"name":    "welsip-ls",
-				"version": "1.4.0",
+				"version": "1.5.0",
 			},
 		})
 	case "initialized":

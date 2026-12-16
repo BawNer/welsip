@@ -110,6 +110,11 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 				b.WriteString("              schema:\n")
 				b.WriteString("                type: string\n")
 				b.WriteString("                format: binary\n")
+			} else if f.Contract != nil && f.Contract.OutputType != "" {
+				b.WriteString("          content:\n")
+				b.WriteString("            application/json:\n")
+				b.WriteString("              schema:\n")
+				writeTypeRefOrInline(&b, "                ", f.Contract.OutputType)
 			} else if f.Contract != nil && len(f.Contract.Output) > 0 {
 				b.WriteString("          content:\n")
 				b.WriteString("            application/json:\n")
@@ -192,6 +197,26 @@ func writeSchema(b *strings.Builder, name string, fields []ir.Field) {
 			b.WriteString(fmt.Sprintf("        - %s\n", r))
 		}
 	}
+}
+
+func writeTypeRefOrInline(b *strings.Builder, indent, goType string) {
+	t := strings.TrimSpace(goType)
+	if strings.HasPrefix(t, "[]") {
+		elem := strings.TrimSpace(strings.TrimPrefix(t, "[]"))
+		b.WriteString(indent + "type: array\n")
+		b.WriteString(indent + "items:\n")
+		writeTypeRefOrInline(b, indent+"  ", elem)
+		return
+	}
+	if isPrimitiveGoType(t) {
+		b.WriteString(fmt.Sprintf("%stype: %s\n", indent, goTypeToOpenAPI(t)))
+		return
+	}
+	clean := strings.TrimPrefix(t, "*")
+	if dot := strings.LastIndexByte(clean, '.'); dot >= 0 {
+		clean = clean[dot+1:]
+	}
+	b.WriteString(fmt.Sprintf("%s$ref: '#/components/schemas/%s'\n", indent, clean))
 }
 
 func isPrimitiveGoType(t string) bool {
