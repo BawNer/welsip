@@ -170,6 +170,7 @@ func Complete(content string, line, col int) []CompletionItem {
 	if strings.HasPrefix(trimmed, "@") {
 		return []CompletionItem{
 			{Label: "@tx", Kind: 14, Detail: "Wrap usecase in TxManager transaction", InsertText: "tx"},
+			{Label: "@memo", Kind: 14, Detail: "Zero-serde in-process L1 typed memoization", InsertText: `memo(ttl="${1:1m}", key="${2:in.ID}")`, InsertTextFormat: 2},
 			{Label: "@cache", Kind: 14, Detail: "Cache-aside TTL wrapper", InsertText: `cache(ttl="${1:30s}", key="${2:in.ID}")`, InsertTextFormat: 2},
 			{Label: "@trace", Kind: 14, Detail: "OpenTelemetry/slog span trace", InsertText: `trace("${1:feature.op}")`, InsertTextFormat: 2},
 			{Label: "@retry", Kind: 14, Detail: "Retry transient errors with backoff", InsertText: `retry(${1:3})`, InsertTextFormat: 2},
@@ -213,14 +214,17 @@ func HoverAt(content string, line, col int) *Hover {
 	}
 	word := wordAt(lines[line], col)
 	docs := map[string]string{
-		"@tx":        "**@tx** — Wraps `Execute` in `welsiprt.TxManager.WithinTx`.",
-		"@cache":     "**@cache(ttl=\"30s\", key=\"in.ID\")** — Compile-time cache-aside wrapper using `welsiprt.CacheStore`.",
+		"@tx":           "**@tx** — Wraps `Execute` in `welsiprt.TxManager.WithinTx`.",
+		"@memo":         "**@memo(ttl=\"1m\", key=\"in.ID\", swr=\"5m\", invalidateOn=\"topic\")** — Zero-serde L1 typed in-process cache (`welsiprt.MemoCache[Output]`, lock-free `atomic.Pointer` when unkeyed, `@memo(\"static\")` for infinite static caching).",
+		"@cache":        "**@cache(ttl=\"30s\", key=\"in.ID\")** — Compile-time cache-aside wrapper using `welsiprt.CacheStore` (zero-reflection when `AppendJSON`/`UnmarshalJSONBytes` are generated).",
+		"invalidateOn":  "**invalidateOn=\"topic1,topic2\"** — Auto-subscribes the route or `@memo` cache to `EventBus` topics for automatic invalidation.",
+		"vary":          "**vary=\"query,auth,header:X-Locale\"** — Cache key components for `<route cache=\"...\">`. Required to include `auth` on authenticated cached routes.",
 		"@trace":     "**@trace(\"span\")** — Records execution span timing via `welsiprt.Trace`.",
 		"@retry":     "**@retry(3)** — Retries transient errors with exponential backoff.",
 		"inject":     "**inject[T]()** — Compile-time DI macro that wires port `T` into the UseCase struct and constructor.",
 		"await.all":  "**await.all(c1, c2)?** — Runs calls concurrently via `welsiprt.NewGroup(ctx)` and cancels on first error.",
 		"welsip.Map": "**welsip.Map[Target](src)** — Compile-time zero-reflection struct mapper.",
-		"<route>":    "**<route>** — Declares HTTP method, path, status, optional `auth`, and `rateLimit`.",
+		"<route>":    "**<route>** — Declares HTTP method, path, status, optional `auth`, `rateLimit`, and edge caching (`cache`, `swr`, `vary`, `invalidateOn`).",
 		"<contract>": "**<contract>** — Declares validated `input` and `output` DTO structs.",
 		"<store>":    "**<store>** — Generates a `ports.*` interface and thread-safe `memstore` adapter.",
 		"<sql>":      "**<sql>** — Generates a `ports.*` interface, `database/sql` adapter, and `SQLTxManager`.",

@@ -40,7 +40,7 @@ Reusable, transport-agnostic SFCs compiled into `ports.<Name>Component` interfac
 ## Feature Blocks (`features/**/*.wsp`)
 
 ### `<route method="POST" path="/api/v1/orders" status="201" auth="user" rateLimit="120/m" />`
-Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional default success status code (defaults to `200`, overridable dynamically per request via `welsiprt.SetStatus(ctx, code)`), optional auth rule (`auth` — enforced globally or resource-scoped via `welsiprt.Authorizer`), rate limiting (`rateLimit="100/m"`, `rateLimitBy="ip|user|user_or_ip"`), multipart input (`content="multipart"`, `maxMemory="32MB"`), per-route body cap (`maxBody="5MB"`), streaming output (`response="stream"` via `welsiprt.SetStream`), and empty JSON bodies (`allowEmptyBody="true"`, automatic on `PATCH`).
+Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional default success status code (defaults to `200`, overridable dynamically per request via `welsiprt.SetStatus(ctx, code)`), optional auth rule (`auth` — enforced globally or resource-scoped via `welsiprt.Authorizer`), rate limiting (`rateLimit="100/m"`, `rateLimitBy="ip|user|user_or_ip"`), multipart input (`content="multipart"`, `maxMemory="32MB"`), per-route body cap (`maxBody="5MB"`), streaming output (`response="stream"` via `welsiprt.SetStream`), empty JSON bodies (`allowEmptyBody="true"`, automatic on `PATCH`), and compile-time HTTP response caching (`cache="30s" | "static"`, `swr="5m"`, `vary="query,auth,header:X-Locale"`, `invalidateOn="orders.updated"` — GET/HEAD only, emits `ETag` + `304 Not Modified` + `X-Welsip-Cache`, and enforces `vary="auth"` when combined with `auth="..."`).
 
 ### `<cron every="1m" />` and `<subscribe topic="order.created" />`
 Self-closing tags that wire a feature's `<usecase>` into a background `welsiprt.CronWorker` or `welsiprt.EventBus` subscription.
@@ -75,7 +75,7 @@ Custom block handled by the `sqlstore` plugin. Generates `ports.<Port>`, a `data
 ### `<usecase>`
 Contains DI macros, decorators, and the feature execution function:
 - **DI Macro**: `orders := inject[ports.OrdersRepo]()`
-- **Decorators**: `@tx`, `@cache(ttl="30s", key="in.ID")`, `@trace("span.name")`, `@retry(3)` placed immediately before `func Execute` / `async func Execute`
+- **Decorators**: `@tx`, `@memo(ttl="1m", key="in.ID", swr="5m", invalidateOn="topic")` (or `@memo("static")`, zero-serde L1 typed cache), `@cache(ttl="30s", key="in.ID")`, `@trace("span.name")`, `@retry(3)` placed immediately before `func Execute` / `async func Execute`
 - **Async / Await**:
   - `async func Execute(in ports.CreateOrderInput) (ports.CreateOrderOutput, error)`
   - `fut := async fn(arg1, arg2)` and `res := await fut?`

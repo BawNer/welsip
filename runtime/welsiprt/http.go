@@ -227,6 +227,7 @@ type HTTPMuxConfig struct {
 	PathParamError        PathParamErrorFunc
 	JSONFallback          bool
 	BackgroundPool        *BackgroundPool
+	EventBus              EventBus
 }
 
 type errorEnvelope struct {

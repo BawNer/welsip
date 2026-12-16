@@ -2,7 +2,9 @@ package welsiprt
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 )
@@ -134,15 +136,67 @@ func (c *MemoryCache) StartCleanup(ctx context.Context, interval time.Duration) 
 	}()
 }
 
-// Cached performs a typed cache-aside lookup on store using JSON encoding.
+const swrBinaryVersion byte = 0x01
+
+func encodeCachedValue[T any](val T) ([]byte, error) {
+	if app, ok := any(val).(JSONAppender); ok {
+		bp := acquireJSONBuf()
+		buf := app.AppendJSON((*bp)[:0])
+		out := make([]byte, len(buf))
+		copy(out, buf)
+		releaseJSONBuf(bp)
+		return out, nil
+	}
+	return json.Marshal(val)
+}
+
+func decodeCachedValue[T any](raw []byte) (T, error) {
+	var val T
+	if u, ok := any(&val).(JSONBytesUnmarshaler); ok {
+		if err := u.UnmarshalJSONBytes(raw); err != nil {
+			return val, err
+		}
+		return val, nil
+	}
+	if err := json.Unmarshal(raw, &val); err != nil {
+		return val, err
+	}
+	return val, nil
+}
+
+func encodeSWREnvelope[T any](val T, freshUntil int64) ([]byte, error) {
+	if app, ok := any(val).(JSONAppender); ok {
+		bp := acquireJSONBuf()
+		buf := (*bp)[:0]
+		var hdr [9]byte
+		hdr[0] = swrBinaryVersion
+		binary.BigEndian.PutUint64(hdr[1:9], uint64(freshUntil))
+		buf = append(buf, hdr[:]...)
+		buf = app.AppendJSON(buf)
+		out := make([]byte, len(buf))
+		copy(out, buf)
+		releaseJSONBuf(bp)
+		return out, nil
+	}
+	payload, err := json.Marshal(val)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 9+len(payload))
+	out[0] = swrBinaryVersion
+	binary.BigEndian.PutUint64(out[1:9], uint64(freshUntil))
+	copy(out[9:], payload)
+	return out, nil
+}
+
+// Cached performs a typed cache-aside lookup on store using zero-reflection JSON encoding when available.
 func Cached[T any](ctx context.Context, store CacheStore, key string, ttl time.Duration, fn func(context.Context) (T, error)) (T, error) {
 	var zero T
 	if store == nil {
 		return fn(ctx)
 	}
 	if raw, hit, err := store.Get(ctx, key); err == nil && hit {
-		var val T
-		if uErr := json.Unmarshal(raw, &val); uErr == nil {
+		if val, uErr := decodeCachedValue[T](raw); uErr == nil {
 			DefaultMetrics.IncCache(true)
 			return val, nil
 		}
@@ -152,7 +206,7 @@ func Cached[T any](ctx context.Context, store CacheStore, key string, ttl time.D
 	if err != nil {
 		return zero, err
 	}
-	if raw, mErr := json.Marshal(val); mErr == nil {
+	if raw, mErr := encodeCachedValue(val); mErr == nil {
 		_ = store.Set(ctx, key, raw, ttl)
 	}
 	return val, nil
@@ -164,6 +218,25 @@ type swrEnvelope struct {
 }
 
 var swrInflight sync.Map // string -> struct{}
+
+func decodeSWREnvelope[T any](raw []byte) (T, int64, error) {
+	var zero T
+	if len(raw) >= 9 && raw[0] == swrBinaryVersion {
+		freshUntil := int64(binary.BigEndian.Uint64(raw[1:9]))
+		val, err := decodeCachedValue[T](raw[9:])
+		return val, freshUntil, err
+	}
+	// Legacy JSON envelope fallback for existing external cache entries.
+	var env swrEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return zero, 0, err
+	}
+	if len(env.Data) == 0 {
+		return zero, 0, errors.New("empty swr envelope")
+	}
+	val, err := decodeCachedValue[T](env.Data)
+	return val, env.FreshUntil, err
+}
 
 // CachedSWR performs a stale-while-revalidate lookup:
 //   - within ttl: serves fresh cached value
@@ -178,43 +251,31 @@ func CachedSWR[T any](ctx context.Context, store CacheStore, pool *BackgroundPoo
 	now := time.Now().UnixNano()
 
 	if raw, hit, err := store.Get(ctx, key); err == nil && hit {
-		var env swrEnvelope
-		if uErr := json.Unmarshal(raw, &env); uErr == nil && len(env.Data) > 0 {
-			var val T
-			if dErr := json.Unmarshal(env.Data, &val); dErr == nil {
-				DefaultMetrics.IncCache(true)
-				if now > env.FreshUntil {
-					if _, loaded := swrInflight.LoadOrStore(key, struct{}{}); !loaded {
-						p := pool
-						if p == nil {
-							p = DefaultBackgroundPool()
+		if val, freshUntil, dErr := decodeSWREnvelope[T](raw); dErr == nil {
+			DefaultMetrics.IncCache(true)
+			if now > freshUntil {
+				if _, loaded := swrInflight.LoadOrStore(key, struct{}{}); !loaded {
+					p := pool
+					if p == nil {
+						p = DefaultBackgroundPool()
+					}
+					accepted := p.Submit(ctx, "swr:"+key, func(bgCtx context.Context) error {
+						defer swrInflight.Delete(key)
+						freshVal, fErr := fn(bgCtx)
+						if fErr != nil {
+							return fErr
 						}
-						accepted := p.Submit(ctx, "swr:"+key, func(bgCtx context.Context) error {
-							defer swrInflight.Delete(key)
-							freshVal, fErr := fn(bgCtx)
-							if fErr != nil {
-								return fErr
-							}
-							payload, mErr := json.Marshal(freshVal)
-							if mErr != nil {
-								return mErr
-							}
-							nextEnv := swrEnvelope{
-								Data:       payload,
-								FreshUntil: time.Now().Add(ttl).UnixNano(),
-							}
-							if rawEnv, eErr := json.Marshal(nextEnv); eErr == nil {
-								return store.Set(bgCtx, key, rawEnv, totalTTL)
-							}
-							return nil
-						})
-						if !accepted {
-							swrInflight.Delete(key)
+						if rawEnv, eErr := encodeSWREnvelope(freshVal, time.Now().Add(ttl).UnixNano()); eErr == nil {
+							return store.Set(bgCtx, key, rawEnv, totalTTL)
 						}
+						return nil
+					})
+					if !accepted {
+						swrInflight.Delete(key)
 					}
 				}
-				return val, nil
 			}
+			return val, nil
 		}
 	}
 
@@ -223,14 +284,8 @@ func CachedSWR[T any](ctx context.Context, store CacheStore, pool *BackgroundPoo
 	if err != nil {
 		return zero, err
 	}
-	if payload, mErr := json.Marshal(val); mErr == nil {
-		env := swrEnvelope{
-			Data:       payload,
-			FreshUntil: time.Now().Add(ttl).UnixNano(),
-		}
-		if rawEnv, eErr := json.Marshal(env); eErr == nil {
-			_ = store.Set(ctx, key, rawEnv, totalTTL)
-		}
+	if rawEnv, eErr := encodeSWREnvelope(val, time.Now().Add(ttl).UnixNano()); eErr == nil {
+		_ = store.Set(ctx, key, rawEnv, totalTTL)
 	}
 	return val, nil
 }

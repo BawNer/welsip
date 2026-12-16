@@ -1015,11 +1015,16 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	hasTrace := false
 	hasRetry := false
 	hasCache := false
+	hasMemo := false
+	memoStatic := false
 	traceName := feat.Name
 	retryAttempts := 1
 	cacheTTL := 30 * time.Second
 	cacheSWR := time.Duration(0)
 	cacheKeyExpr := ""
+	memoTTL := 30 * time.Second
+	memoSWR := time.Duration(0)
+	memoKeyExpr := ""
 
 	for _, d := range feat.Decorators {
 		switch d.Name {
@@ -1049,9 +1054,26 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 				}
 			}
 			cacheKeyExpr = keyStr
+		case "memo":
+			hasMemo = true
+			ttlStr, keyStr, swrStr, _, isStatic := parseMemoArg(d.Arg)
+			memoStatic = isStatic
+			if !isStatic && ttlStr != "" {
+				if parsed, err := time.ParseDuration(ttlStr); err == nil && parsed > 0 {
+					memoTTL = parsed
+				}
+			}
+			if !isStatic && swrStr != "" {
+				if parsed, err := time.ParseDuration(swrStr); err == nil && parsed > 0 {
+					memoSWR = parsed
+				}
+			}
+			memoKeyExpr = keyStr
 		}
 	}
-	hasDecorators := hasTx || hasTrace || hasRetry || hasCache
+	hasDecorators := hasTx || hasTrace || hasRetry || hasCache || hasMemo
+	memoDirect := hasMemo && !hasTx && !hasTrace && !hasRetry && !hasCache
+	memoKeyDirectString := hasMemo && memoKeyExpr != "" && isStringKeyExpr(feat, memoKeyExpr)
 
 	desugaredUC := feat.DesugaredUC
 	inType := "Input"
@@ -1075,10 +1097,10 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	if feat.UsesRuntime || hasDecorators || needsRuntimeForInjects(feat.Injects) || strings.Contains(desugaredUC, "welsiprt.") {
 		impSet["github.com/BawNer/welsip/runtime/welsiprt"] = struct{}{}
 	}
-	if feat.UsesFmt || hasCache {
+	if feat.UsesFmt || hasCache || (hasMemo && memoKeyExpr != "" && !memoKeyDirectString) {
 		impSet["fmt"] = struct{}{}
 	}
-	if hasCache {
+	if hasCache || (hasMemo && !memoStatic) {
 		impSet["time"] = struct{}{}
 	}
 	if strings.Contains(desugaredUC, "domain.") {
@@ -1116,6 +1138,9 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	if hasCache {
 		b.WriteString("\tcache welsiprt.CacheStore\n")
 	}
+	if hasMemo {
+		b.WriteString(fmt.Sprintf("\tmemo *welsiprt.MemoCache[%s]\n", outType))
+	}
 	for _, dep := range feat.Injects {
 		b.WriteString(fmt.Sprintf("\t%s %s\n", dep.VarName, dep.Type))
 	}
@@ -1131,6 +1156,17 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 		ctorParams = append(ctorParams, "cache welsiprt.CacheStore")
 		structInits = append(structInits, "\t\tcache: cache,")
 	}
+	if hasMemo {
+		ttlExpr := "0"
+		swrExpr := "0"
+		if !memoStatic {
+			ttlExpr = fmt.Sprintf("%d*time.Nanosecond", memoTTL.Nanoseconds())
+			if memoSWR > 0 {
+				swrExpr = fmt.Sprintf("%d*time.Nanosecond", memoSWR.Nanoseconds())
+			}
+		}
+		structInits = append(structInits, fmt.Sprintf("\t\tmemo: welsiprt.NewMemoCache[%s](%s, %s, %t, nil),", outType, ttlExpr, swrExpr, memoStatic))
+	}
 	for _, dep := range feat.Injects {
 		ctorParams = append(ctorParams, fmt.Sprintf("%s %s", dep.VarName, dep.Type))
 		structInits = append(structInits, fmt.Sprintf("\t\t%s: %s,", dep.VarName, dep.VarName))
@@ -1141,6 +1177,13 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 		b.WriteString(initLine + "\n")
 	}
 	b.WriteString("\t}\n}\n\n")
+
+	if hasMemo {
+		b.WriteString(fmt.Sprintf("// InvalidateMemo clears all in-process L1 @memo cache entries for %s.\n", structName))
+		b.WriteString(fmt.Sprintf("func (uc *%s) InvalidateMemo() {\n", structName))
+		b.WriteString("\tuc.memo.InvalidateAll()\n")
+		b.WriteString("}\n\n")
+	}
 
 	// Public Execute method (components auto-normalize & auto-validate; direct when no decorators are attached)
 	autoNorm := feat.IsComponent && feat.Contract.HasNormalize()
@@ -1155,8 +1198,35 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 		b.WriteString("\t\treturn _zero, err\n")
 		b.WriteString("\t}\n")
 	}
+	emitMemoKey := func() string {
+		if memoKeyExpr == "" {
+			return `""`
+		}
+		if memoKeyDirectString {
+			return memoKeyExpr
+		}
+		return fmt.Sprintf(`fmt.Sprintf("%%v", %s)`, memoKeyExpr)
+	}
 	if !hasDecorators {
 		b.WriteString("\treturn uc.execute(ctx, in)\n")
+		b.WriteString("}\n\n")
+	} else if memoDirect {
+		b.WriteString(fmt.Sprintf("\t_mk := %s\n", emitMemoKey()))
+		b.WriteString("\tif _val, _hit, _stale := uc.memo.Lookup(_mk); _hit {\n")
+		b.WriteString("\t\tif _stale {\n")
+		b.WriteString(fmt.Sprintf("\t\t\tuc.memo.TriggerSWR(ctx, _mk, func(ctx context.Context) (%s, error) {\n", outType))
+		b.WriteString("\t\t\t\treturn uc.execute(ctx, in)\n")
+		b.WriteString("\t\t\t})\n")
+		b.WriteString("\t\t}\n")
+		b.WriteString("\t\treturn _val, nil\n")
+		b.WriteString("\t}\n")
+		b.WriteString("\t_out, err := uc.execute(ctx, in)\n")
+		b.WriteString("\tif err != nil {\n")
+		b.WriteString(fmt.Sprintf("\t\tvar _zero %s\n", outType))
+		b.WriteString("\t\treturn _zero, err\n")
+		b.WriteString("\t}\n")
+		b.WriteString("\tuc.memo.Store(_mk, _out)\n")
+		b.WriteString("\treturn _out, nil\n")
 		b.WriteString("}\n\n")
 	} else {
 		b.WriteString(fmt.Sprintf("\tvar out %s\n", outType))
@@ -1195,6 +1265,24 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 			b.WriteString("\t\t})\n")
 			b.WriteString("\t\tif _cerr != nil {\n")
 			b.WriteString("\t\t\treturn _cerr\n")
+			b.WriteString("\t\t}\n")
+			b.WriteString("\t\tout = _res\n")
+			b.WriteString("\t\treturn nil\n")
+			b.WriteString("\t}\n")
+		}
+		if hasMemo {
+			b.WriteString(fmt.Sprintf("\t_mk := %s\n", emitMemoKey()))
+			b.WriteString("\tprevMemo := run\n")
+			b.WriteString("\trun = func(ctx context.Context) error {\n")
+			b.WriteString(fmt.Sprintf("\t\t_res, _merr := uc.memo.GetOrLoad(ctx, _mk, func(ctx context.Context) (%s, error) {\n", outType))
+			b.WriteString("\t\t\tif err := prevMemo(ctx); err != nil {\n")
+			b.WriteString(fmt.Sprintf("\t\t\t\tvar _zero %s\n", outType))
+			b.WriteString("\t\t\t\treturn _zero, err\n")
+			b.WriteString("\t\t\t}\n")
+			b.WriteString("\t\t\treturn out, nil\n")
+			b.WriteString("\t\t})\n")
+			b.WriteString("\t\tif _merr != nil {\n")
+			b.WriteString("\t\t\treturn _merr\n")
 			b.WriteString("\t\t}\n")
 			b.WriteString("\t\tout = _res\n")
 			b.WriteString("\t\treturn nil\n")
@@ -1385,6 +1473,60 @@ func emitUseCaseTestFile(proj *ir.Project, feat ir.Feature) string {
 	return b.String()
 }
 
+func parseMemoArg(arg string) (ttl, key, swr string, invalidateOn []string, static bool) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return "", "", "", nil, false
+	}
+	matches := kvAttrRe.FindAllStringSubmatch(arg, -1)
+	if len(matches) == 0 {
+		trimmed := strings.Trim(arg, `"'`)
+		if strings.EqualFold(trimmed, "static") {
+			return "", "", "", nil, true
+		}
+		return trimmed, "", "", nil, false
+	}
+	for _, m := range matches {
+		switch m[1] {
+		case "ttl":
+			if strings.EqualFold(m[2], "static") {
+				static = true
+			} else {
+				ttl = m[2]
+			}
+		case "static":
+			if strings.EqualFold(m[2], "true") {
+				static = true
+			}
+		case "key":
+			key = m[2]
+		case "swr":
+			swr = m[2]
+		case "invalidateOn":
+			for _, topic := range strings.Split(m[2], ",") {
+				topic = strings.TrimSpace(topic)
+				if topic != "" {
+					invalidateOn = append(invalidateOn, topic)
+				}
+			}
+		}
+	}
+	return ttl, key, swr, invalidateOn, static
+}
+
+func isStringKeyExpr(feat ir.Feature, keyExpr string) bool {
+	if feat.Contract == nil || !strings.HasPrefix(keyExpr, "in.") {
+		return false
+	}
+	fldName := keyExpr[3:]
+	for _, f := range feat.Contract.Input {
+		if f.Name == fldName && f.Type == "string" {
+			return true
+		}
+	}
+	return false
+}
+
 func parseCacheArg(arg string) (ttl, key, swr string) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
@@ -1511,6 +1653,22 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 				if _, _, swr := parseCacheArg(d.Arg); swr != "" {
 					needsBGPool = true
 				}
+			case "memo":
+				_, _, swr, inv, _ := parseMemoArg(d.Arg)
+				if swr != "" {
+					needsBGPool = true
+				}
+				if len(inv) > 0 {
+					needsBus = true
+				}
+			}
+		}
+		if u.Route != nil {
+			if u.Route.CacheSWR != "" {
+				needsBGPool = true
+			}
+			if len(u.Route.InvalidateOn) > 0 {
+				needsBus = true
 			}
 		}
 		if strings.Contains(u.DesugaredUC, "welsiprt.After(") || strings.Contains(u.DesugaredUC, "welsiprt.BackgroundPoolFromCtx(") {
@@ -1950,6 +2108,11 @@ func BuildApp(opts ...AppOption) *App {
 		return args, nil
 	}
 
+	busVar := "eventBus"
+	if p := byPort["welsiprt.EventBus"]; p != nil && p.VarName != "" {
+		busVar = p.VarName
+	}
+
 	for _, ce := range compEntries {
 		args, err := resolveUnitArgs(ce.Comp)
 		if err != nil {
@@ -1962,6 +2125,19 @@ func BuildApp(opts ...AppOption) *App {
 		b.WriteString(fmt.Sprintf("\t\t%s = %s.%s(%s)\n", ce.VarName, ce.Alias, ce.Ctor, strings.Join(args, ", ")))
 		b.WriteString("\t}\n")
 		b.WriteString(fmt.Sprintf("\t_ = %s\n", ce.VarName))
+		for _, d := range ce.Comp.Decorators {
+			if d.Name == "memo" {
+				_, _, _, inv, _ := parseMemoArg(d.Arg)
+				for _, topic := range inv {
+					b.WriteString(fmt.Sprintf("\t%s.Subscribe(%q, func(_ context.Context, _ []byte) error {\n", busVar, topic))
+					b.WriteString(fmt.Sprintf("\t\tif _inv, ok := any(%s).(interface{ InvalidateMemo() }); ok {\n", ce.VarName))
+					b.WriteString("\t\t\t_inv.InvalidateMemo()\n")
+					b.WriteString("\t\t}\n")
+					b.WriteString("\t\treturn nil\n")
+					b.WriteString("\t})\n")
+				}
+			}
+		}
 		byPort[ce.Port] = &diProviderEntry{
 			VarName:  ce.VarName,
 			PortType: ce.Port,
@@ -1985,6 +2161,17 @@ func BuildApp(opts ...AppOption) *App {
 		}
 
 		b.WriteString(fmt.Sprintf("\t%s := %s.%s(%s)\n", ucVar, alias, ctorName, strings.Join(args, ", ")))
+		for _, d := range f.Decorators {
+			if d.Name == "memo" {
+				_, _, _, inv, _ := parseMemoArg(d.Arg)
+				for _, topic := range inv {
+					b.WriteString(fmt.Sprintf("\t%s.Subscribe(%q, func(_ context.Context, _ []byte) error {\n", busVar, topic))
+					b.WriteString(fmt.Sprintf("\t\t%s.InvalidateMemo()\n", ucVar))
+					b.WriteString("\t\treturn nil\n")
+					b.WriteString("\t})\n")
+				}
+			}
+		}
 		if f.Route != nil {
 			routedUCVars = append(routedUCVars, ucVar)
 		}
@@ -2035,7 +2222,11 @@ func BuildApp(opts ...AppOption) *App {
 		}
 	}
 
-	b.WriteString(`	httpCfg := welsiprt.HTTPMuxConfig{
+	busLine := ""
+	if needsBus {
+		busLine = fmt.Sprintf("\t\tEventBus:              %s,\n", busVar)
+	}
+	b.WriteString(fmt.Sprintf(`	httpCfg := welsiprt.HTTPMuxConfig{
 		ErrorWriter:           cfg.errorWriter,
 		AuthErrorHandler:      cfg.authErrorHandler,
 		Authorizer:            cfg.authorizer,
@@ -2047,9 +2238,9 @@ func BuildApp(opts ...AppOption) *App {
 		PathParamError:        cfg.pathParamError,
 		JSONFallback:          cfg.jsonFallback,
 		BackgroundPool:        bgPool,
-	}
+%s	}
 	_ = httpCfg
-`)
+`, busLine))
 
 	selectVars := func(m plugin.ServerMount) []string {
 		if m.FeatureSelector == "rpc" {

@@ -21,7 +21,7 @@ type Result struct {
 }
 
 var canonicalAttrOrder = map[string][]string{
-	"route":     {"method", "path", "status", "auth", "rateLimit"},
+	"route":     {"method", "path", "status", "auth", "rateLimit", "cache", "swr", "vary", "invalidateOn"},
 	"store":     {"port", "entity", "key"},
 	"rpc":       {"service", "method"},
 	"cron":      {"every"},

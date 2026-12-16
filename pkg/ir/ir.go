@@ -145,6 +145,10 @@ type Route struct {
 	Response       string
 	Meta           string // "", "auto", "none", "always"
 	AllowEmptyBody bool
+	Cache          string   // "", "static", or Go duration string
+	CacheSWR       string   // optional Go duration string
+	CacheVary      []string // "query", "auth", "header:<Name>"
+	InvalidateOn   []string // EventBus topics
 	Line           int
 }
 

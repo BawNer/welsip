@@ -6,7 +6,7 @@
 
 ## 1. Where Should Code Live? (Decision Matrix)
 
-| Layer | Directory | Has I/O / `inject`? | Has `<route>` / HTTP? | Decorators (`@tx`, `@cache`) | Use When |
+| Layer | Directory | Has I/O / `inject`? | Has `<route>` / HTTP? | Decorators (`@tx`, `@memo`, `@cache`) | Use When |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Domain** | `domain/*.wsp` | No | No | No | Entities, `DomainError`s, pure calculations, state transitions, invariants |
 | **Component** | `components/<context>/*.wsp` | **Yes** (`inject[...]`, `<store>`, `<sql>`) | **No** (compiler-enforced) | **Yes** | Reusable application steps with I/O, policy/quota checks, split steps from fat features |

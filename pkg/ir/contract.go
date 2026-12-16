@@ -285,6 +285,86 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 		}
 		allowEmptyBody = bVal
 	}
+	cache := strings.TrimSpace(blk.Attrs["cache"])
+	if cache != "" {
+		if strings.EqualFold(cache, "static") {
+			cache = "static"
+		} else {
+			d, err := time.ParseDuration(cache)
+			if err != nil || d <= 0 {
+				return nil, fmt.Errorf("%s:%d: invalid <route> cache %q (expected \"static\" or positive Go duration like \"30s\")", file, blk.TagLine, cache)
+			}
+		}
+		if method != "GET" && method != "HEAD" {
+			return nil, fmt.Errorf("%s:%d: <route> cache is only supported on GET/HEAD routes (got %s)", file, blk.TagLine, method)
+		}
+		if response == "stream" {
+			return nil, fmt.Errorf("%s:%d: <route> cache is incompatible with response=\"stream\"", file, blk.TagLine)
+		}
+	}
+	cacheSWR := strings.TrimSpace(blk.Attrs["swr"])
+	if cacheSWR != "" {
+		if cache == "" {
+			return nil, fmt.Errorf("%s:%d: <route> swr requires cache attribute", file, blk.TagLine)
+		}
+		if cache == "static" {
+			return nil, fmt.Errorf("%s:%d: <route> swr is not allowed with cache=\"static\"", file, blk.TagLine)
+		}
+		d, err := time.ParseDuration(cacheSWR)
+		if err != nil || d <= 0 {
+			return nil, fmt.Errorf("%s:%d: invalid <route> swr %q (expected positive Go duration)", file, blk.TagLine, cacheSWR)
+		}
+	}
+	var cacheVary []string
+	hasVaryAuth := false
+	if rawVary := strings.TrimSpace(blk.Attrs["vary"]); rawVary != "" {
+		if cache == "" {
+			return nil, fmt.Errorf("%s:%d: <route> vary requires cache attribute", file, blk.TagLine)
+		}
+		seenVary := make(map[string]bool)
+		for _, tok := range strings.Split(rawVary, ",") {
+			tok = strings.TrimSpace(tok)
+			if tok == "" {
+				continue
+			}
+			low := strings.ToLower(tok)
+			var norm string
+			switch {
+			case low == "query":
+				norm = "query"
+			case low == "auth":
+				norm = "auth"
+				hasVaryAuth = true
+			case strings.HasPrefix(low, "header:"):
+				hdr := strings.TrimSpace(tok[len("header:"):])
+				if hdr == "" {
+					return nil, fmt.Errorf("%s:%d: invalid <route> vary token %q (header name required)", file, blk.TagLine, tok)
+				}
+				norm = "header:" + hdr
+			default:
+				return nil, fmt.Errorf("%s:%d: invalid <route> vary token %q (expected query, auth, or header:<Name>)", file, blk.TagLine, tok)
+			}
+			if !seenVary[norm] {
+				seenVary[norm] = true
+				cacheVary = append(cacheVary, norm)
+			}
+		}
+	}
+	if cache != "" && strings.TrimSpace(blk.Attrs["auth"]) != "" && !hasVaryAuth {
+		return nil, fmt.Errorf("%s:%d: <route> with auth and cache requires vary=\"auth\" to prevent cross-user cache leaks", file, blk.TagLine)
+	}
+	var invalidateOn []string
+	if rawInv := strings.TrimSpace(blk.Attrs["invalidateOn"]); rawInv != "" {
+		if cache == "" {
+			return nil, fmt.Errorf("%s:%d: <route> invalidateOn requires cache attribute", file, blk.TagLine)
+		}
+		for _, topic := range strings.Split(rawInv, ",") {
+			topic = strings.TrimSpace(topic)
+			if topic != "" {
+				invalidateOn = append(invalidateOn, topic)
+			}
+		}
+	}
 	return &Route{
 		Method:         method,
 		Path:           path,
@@ -298,6 +378,10 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 		Response:       response,
 		Meta:           meta,
 		AllowEmptyBody: allowEmptyBody,
+		Cache:          cache,
+		CacheSWR:       cacheSWR,
+		CacheVary:      cacheVary,
+		InvalidateOn:   invalidateOn,
 		Line:           blk.TagLine,
 	}, nil
 }
