@@ -181,9 +181,6 @@ func BuildApp(opts ...AppOption) *App {
 		}
 	}
 	bgPool := cfg.backgroundPool
-	if bgPool == nil {
-		bgPool = welsiprt.NewBackgroundPool(welsiprt.BackgroundPoolConfig{})
-	}
 	var authenticator welsiprt.Authenticator
 	if cfg.provAuthenticator != nil {
 		authenticator = cfg.provAuthenticator
@@ -267,8 +264,10 @@ func BuildApp(opts ...AppOption) *App {
 					firstErr = err
 				}
 			}
-			if err := bgPool.Shutdown(ctx); err != nil && firstErr == nil {
-				firstErr = err
+			if bgPool != nil {
+				if err := bgPool.Shutdown(ctx); err != nil && firstErr == nil {
+					firstErr = err
+				}
 			}
 			return firstErr
 		},

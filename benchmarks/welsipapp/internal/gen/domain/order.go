@@ -3,6 +3,7 @@ package domain
 
 import (
 	"github.com/BawNer/welsip/runtime/welsiprt"
+	"strings"
 )
 
 //line domain/order.wsp:1
@@ -20,6 +21,77 @@ func (v OrderItem) AppendJSON(dst []byte) []byte {
 	dst = append(dst, ",\"price\":"...)
 	dst = welsiprt.AppendJSONInt(dst, v.Price)
 	return append(dst, '}')
+}
+
+func (v *OrderItem) UnmarshalJSONBytes(data []byte) error {
+	sc := welsiprt.JSONScanner{Data: data}
+	if err := v.DecodeJSON(&sc); err != nil {
+		return err
+	}
+	return sc.Finish()
+}
+
+func (v *OrderItem) DecodeJSON(sc *welsiprt.JSONScanner) error {
+	_isNull, _err := sc.BeginObject()
+	if _err != nil || _isNull {
+		return _err
+	}
+	_first := true
+	for {
+		_key, _ok, _err := sc.NextKey(&_first)
+		if _err != nil || !_ok {
+			return _err
+		}
+		_matched := -1
+		switch string(_key) {
+		case "sku":
+			_matched = 0
+		case "qty":
+			_matched = 1
+		case "price":
+			_matched = 2
+		default:
+			switch {
+			case strings.EqualFold(string(_key), "sku"):
+				_matched = 0
+			case strings.EqualFold(string(_key), "qty"):
+				_matched = 1
+			case strings.EqualFold(string(_key), "price"):
+				_matched = 2
+			default:
+				if _err := sc.SkipValue(); _err != nil {
+					return _err
+				}
+				continue
+			}
+		}
+		switch _matched {
+		case 0:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.SKU = _s
+			}
+		case 1:
+			if !sc.ConsumeNull() {
+				_n, _err := sc.ReadInt64()
+				if _err != nil {
+					return _err
+				}
+				v.Qty = int(_n)
+			}
+		case 2:
+			if !sc.ConsumeNull() {
+				_n, _err := sc.ReadInt64()
+				if _err != nil {
+					return _err
+				}
+				v.Price = _n
+			}
+		}
+	}
 }
 
 //line domain/order.wsp:7
@@ -60,4 +132,144 @@ func (v Order) AppendJSON(dst []byte) []byte {
 	dst = append(dst, ",\"total\":"...)
 	dst = welsiprt.AppendJSONInt(dst, v.Total)
 	return append(dst, '}')
+}
+
+func (v *Order) UnmarshalJSONBytes(data []byte) error {
+	sc := welsiprt.JSONScanner{Data: data}
+	if err := v.DecodeJSON(&sc); err != nil {
+		return err
+	}
+	return sc.Finish()
+}
+
+func (v *Order) DecodeJSON(sc *welsiprt.JSONScanner) error {
+	_isNull, _err := sc.BeginObject()
+	if _err != nil || _isNull {
+		return _err
+	}
+	_first := true
+	for {
+		_key, _ok, _err := sc.NextKey(&_first)
+		if _err != nil || !_ok {
+			return _err
+		}
+		_matched := -1
+		switch string(_key) {
+		case "id":
+			_matched = 0
+		case "user_id":
+			_matched = 1
+		case "email":
+			_matched = 2
+		case "coupon":
+			_matched = 3
+		case "status":
+			_matched = 4
+		case "items":
+			_matched = 5
+		case "total":
+			_matched = 6
+		default:
+			switch {
+			case strings.EqualFold(string(_key), "id"):
+				_matched = 0
+			case strings.EqualFold(string(_key), "user_id"):
+				_matched = 1
+			case strings.EqualFold(string(_key), "email"):
+				_matched = 2
+			case strings.EqualFold(string(_key), "coupon"):
+				_matched = 3
+			case strings.EqualFold(string(_key), "status"):
+				_matched = 4
+			case strings.EqualFold(string(_key), "items"):
+				_matched = 5
+			case strings.EqualFold(string(_key), "total"):
+				_matched = 6
+			default:
+				if _err := sc.SkipValue(); _err != nil {
+					return _err
+				}
+				continue
+			}
+		}
+		switch _matched {
+		case 0:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.ID = _s
+			}
+		case 1:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.UserID = _s
+			}
+		case 2:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.Email = _s
+			}
+		case 3:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.Coupon = _s
+			}
+		case 4:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.Status = _s
+			}
+		case 5:
+			_anull, _err := sc.BeginArray()
+			if _err != nil {
+				return _err
+			}
+			if _anull {
+				v.Items = nil
+			} else if sc.PeekByte() == ']' {
+				sc.Pos++
+				v.Items = []OrderItem{}
+			} else {
+				_arr := make([]OrderItem, 0, 4)
+				_af := true
+				for {
+					_more, _err := sc.NextElem(&_af)
+					if _err != nil {
+						return _err
+					}
+					if !_more {
+						break
+					}
+					var _ev OrderItem
+					if _err := _ev.DecodeJSON(sc); _err != nil {
+						return _err
+					}
+					_arr = append(_arr, _ev)
+				}
+				v.Items = _arr
+			}
+		case 6:
+			if !sc.ConsumeNull() {
+				_n, _err := sc.ReadInt64()
+				if _err != nil {
+					return _err
+				}
+				v.Total = _n
+			}
+		}
+	}
 }

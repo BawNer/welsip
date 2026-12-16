@@ -14,8 +14,101 @@ type OrdersCreateInput struct {
 	Status string             `json:"status"`
 }
 
+func (v *OrdersCreateInput) UnmarshalJSONBytes(data []byte) error {
+	sc := welsiprt.JSONScanner{Data: data}
+	if err := v.DecodeJSON(&sc); err != nil {
+		return err
+	}
+	return sc.Finish()
+}
+
+func (v *OrdersCreateInput) DecodeJSON(sc *welsiprt.JSONScanner) error {
+	_isNull, _err := sc.BeginObject()
+	if _err != nil || _isNull {
+		return _err
+	}
+	_first := true
+	for {
+		_key, _ok, _err := sc.NextKey(&_first)
+		if _err != nil || !_ok {
+			return _err
+		}
+		_matched := -1
+		switch string(_key) {
+		case "user_id":
+			_matched = 0
+		case "items":
+			_matched = 1
+		case "status":
+			_matched = 2
+		default:
+			switch {
+			case strings.EqualFold(string(_key), "user_id"):
+				_matched = 0
+			case strings.EqualFold(string(_key), "items"):
+				_matched = 1
+			case strings.EqualFold(string(_key), "status"):
+				_matched = 2
+			default:
+				if _err := sc.SkipValue(); _err != nil {
+					return _err
+				}
+				continue
+			}
+		}
+		switch _matched {
+		case 0:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.UserID = _s
+			}
+		case 1:
+			_anull, _err := sc.BeginArray()
+			if _err != nil {
+				return _err
+			}
+			if _anull {
+				v.Items = nil
+			} else if sc.PeekByte() == ']' {
+				sc.Pos++
+				v.Items = []domain.OrderItem{}
+			} else {
+				_arr := make([]domain.OrderItem, 0, 4)
+				_af := true
+				for {
+					_more, _err := sc.NextElem(&_af)
+					if _err != nil {
+						return _err
+					}
+					if !_more {
+						break
+					}
+					var _ev domain.OrderItem
+					if _err := _ev.DecodeJSON(sc); _err != nil {
+						return _err
+					}
+					_arr = append(_arr, _ev)
+				}
+				v.Items = _arr
+			}
+		case 2:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.Status = _s
+			}
+		}
+	}
+}
+
 func (in OrdersCreateInput) Validate() error {
-	var _issues []welsiprt.ValidationIssue
+	var _issBuf [2]welsiprt.ValidationIssue
+	_issues := _issBuf[:0]
 	if strings.TrimSpace(in.UserID) == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "required", Param: "", Message: "is required"})
 	}
@@ -53,7 +146,8 @@ type OrdersGetInput struct {
 }
 
 func (in OrdersGetInput) Validate() error {
-	var _issues []welsiprt.ValidationIssue
+	var _issBuf [1]welsiprt.ValidationIssue
+	_issues := _issBuf[:0]
 	if strings.TrimSpace(in.ID) == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "id", Rule: "required", Param: "", Message: "is required"})
 	}
@@ -125,6 +219,77 @@ type OrdersOnCreatedInput struct {
 	OrderID string `json:"order_id"`
 	Total   int64  `json:"total"`
 	Status  string `json:"status"`
+}
+
+func (v *OrdersOnCreatedInput) UnmarshalJSONBytes(data []byte) error {
+	sc := welsiprt.JSONScanner{Data: data}
+	if err := v.DecodeJSON(&sc); err != nil {
+		return err
+	}
+	return sc.Finish()
+}
+
+func (v *OrdersOnCreatedInput) DecodeJSON(sc *welsiprt.JSONScanner) error {
+	_isNull, _err := sc.BeginObject()
+	if _err != nil || _isNull {
+		return _err
+	}
+	_first := true
+	for {
+		_key, _ok, _err := sc.NextKey(&_first)
+		if _err != nil || !_ok {
+			return _err
+		}
+		_matched := -1
+		switch string(_key) {
+		case "order_id":
+			_matched = 0
+		case "total":
+			_matched = 1
+		case "status":
+			_matched = 2
+		default:
+			switch {
+			case strings.EqualFold(string(_key), "order_id"):
+				_matched = 0
+			case strings.EqualFold(string(_key), "total"):
+				_matched = 1
+			case strings.EqualFold(string(_key), "status"):
+				_matched = 2
+			default:
+				if _err := sc.SkipValue(); _err != nil {
+					return _err
+				}
+				continue
+			}
+		}
+		switch _matched {
+		case 0:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.OrderID = _s
+			}
+		case 1:
+			if !sc.ConsumeNull() {
+				_n, _err := sc.ReadInt64()
+				if _err != nil {
+					return _err
+				}
+				v.Total = _n
+			}
+		case 2:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.Status = _s
+			}
+		}
+	}
 }
 
 func (in OrdersOnCreatedInput) Validate() error {

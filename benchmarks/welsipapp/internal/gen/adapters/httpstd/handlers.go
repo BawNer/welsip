@@ -3,6 +3,7 @@ package httpstd
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/BawNer/welsip/benchmarks/welsipapp/internal/gen/ports"
 	"github.com/BawNer/welsip/runtime/welsiprt"
@@ -29,15 +30,6 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, auth welsiprt.Authenticator, o
 }
 
 func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
-	mux := http.NewServeMux()
-	if !cfg.DisableInternalRoutes {
-		mux.HandleFunc("GET /_welsip/health", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
-		})
-		mux.HandleFunc("GET /_welsip/live", welsiprt.DefaultHealth.LiveHandler())
-		mux.HandleFunc("GET /_welsip/ready", welsiprt.DefaultHealth.ReadyHandler())
-	}
 	errWriter := cfg.ErrorWriter
 	if errWriter == nil {
 		errWriter = welsiprt.DefaultErrorWriter
@@ -50,79 +42,156 @@ func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 	if authorizer == nil {
 		authorizer = welsiprt.DefaultAuthorizer
 	}
-
-	//line features/orders/create.wsp:1
-	mux.HandleFunc("POST /api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		var in ports.OrdersCreateInput
-		if err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {
-			errWriter(w, r, err)
-			return
-		}
-		if err := in.Validate(); err != nil {
-			errWriter(w, r, err)
-			return
-		}
-		out, err := deps.OrdersCreate.Execute(r.Context(), in)
-		if err != nil {
-			errWriter(w, r, err)
-			return
-		}
-		welsiprt.WriteJSON(w, 201, out)
-	})
-
-	//line features/orders/get.wsp:1
-	mux.HandleFunc("GET /api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var in ports.OrdersGetInput
-		in.ID = r.PathValue("id")
-		if err := in.Validate(); err != nil {
-			errWriter(w, r, err)
-			return
-		}
-		out, err := deps.OrdersGet.Execute(r.Context(), in)
-		if err != nil {
-			errWriter(w, r, err)
-			return
-		}
-		welsiprt.WriteJSON(w, 200, out)
-	})
-
-	//line features/orders/get_auth.wsp:1
-	mux.HandleFunc("GET /api/v1/auth/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_rs := welsiprt.NewRequestStateForConfig(r, cfg.TrustedProxies, cfg.BackgroundPool)
-		_meta := _rs.Meta
-		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
-		_claims, _authErr := deps.Auth.Authenticate(r)
-		if _authErr != nil {
-			_meta.ApplyHeadersAndCookies(w)
-			authErrWriter(w, r, _authErr)
-			return
-		}
-		if _roleErr := authorizer.Authorize(r.Context(), _claims, "user", r); _roleErr != nil {
-			_meta.ApplyHeadersAndCookies(w)
-			errWriter(w, r, _roleErr)
-			return
-		}
-		_rs.SetClaims(_claims)
-		var in ports.OrdersGetAuthInput
-		in.ID = r.PathValue("id")
-		in.UserID = _claims.Subject
-		if err := in.Validate(); err != nil {
-			errWriter(w, r, err)
-			return
-		}
-		out, err := deps.OrdersGetAuth.Execute(r.Context(), in)
-		if err != nil {
-			_meta.ApplyHeadersAndCookies(w)
-			errWriter(w, r, err)
-			return
-		}
-		_meta.WriteResponse(w, 200, out)
-		_rs.RunAfterHooks(r.Context(), "GET /api/v1/auth/orders/{id}")
-	})
-
-	var h http.Handler = mux
-	if cfg.JSONFallback {
-		h = welsiprt.JSONFallbackMiddleware(errWriter)(h)
+	var liveH, readyH http.Handler
+	if !cfg.DisableInternalRoutes {
+		liveH = welsiprt.DefaultHealth.LiveHandler()
+		readyH = welsiprt.DefaultHealth.ReadyHandler()
 	}
-	return h
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch r.Method {
+		case "GET", "HEAD":
+			switch p {
+			case "/_welsip/health":
+				if !cfg.DisableInternalRoutes {
+					r.Pattern = "GET /_welsip/health"
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
+					return
+				}
+			case "/_welsip/live":
+				if liveH != nil {
+					r.Pattern = "GET /_welsip/live"
+					liveH.ServeHTTP(w, r)
+					return
+				}
+			case "/_welsip/ready":
+				if readyH != nil {
+					r.Pattern = "GET /_welsip/ready"
+					readyH.ServeHTTP(w, r)
+					return
+				}
+			}
+			if _p0, _ok := strings.CutPrefix(p, "/api/v1/auth/orders/"); _ok && len(_p0) > 0 && strings.IndexByte(_p0, '/') < 0 {
+				//line features/orders/get_auth.wsp:1
+				r.Pattern = "GET /api/v1/auth/orders/{id}"
+				_claims, _authErr := deps.Auth.Authenticate(r)
+				if _authErr != nil {
+					authErrWriter(w, r, _authErr)
+					return
+				}
+				if cfg.Authorizer != nil {
+					r.SetPathValue("id", _p0)
+				}
+				if _roleErr := authorizer.Authorize(r.Context(), _claims, "user", r); _roleErr != nil {
+					errWriter(w, r, _roleErr)
+					return
+				}
+				var in ports.OrdersGetAuthInput
+				in.ID = _p0
+				in.UserID = _claims.Subject
+				if err := in.Validate(); err != nil {
+					errWriter(w, r, err)
+					return
+				}
+				out, err := deps.OrdersGetAuth.Execute(r.Context(), in)
+				if err != nil {
+					errWriter(w, r, err)
+					return
+				}
+				welsiprt.WriteJSON(w, 200, out)
+				return
+			}
+			if _p0, _ok := strings.CutPrefix(p, "/api/v1/orders/"); _ok && len(_p0) > 0 && strings.IndexByte(_p0, '/') < 0 {
+				//line features/orders/get.wsp:1
+				r.Pattern = "GET /api/v1/orders/{id}"
+				var in ports.OrdersGetInput
+				in.ID = _p0
+				if err := in.Validate(); err != nil {
+					errWriter(w, r, err)
+					return
+				}
+				out, err := deps.OrdersGet.Execute(r.Context(), in)
+				if err != nil {
+					errWriter(w, r, err)
+					return
+				}
+				welsiprt.WriteJSON(w, 200, out)
+				return
+			}
+		case "POST":
+			switch p {
+			case "/api/v1/orders":
+				//line features/orders/create.wsp:1
+				r.Pattern = "POST /api/v1/orders"
+				var in ports.OrdersCreateInput
+				if err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {
+					errWriter(w, r, err)
+					return
+				}
+				if err := in.Validate(); err != nil {
+					errWriter(w, r, err)
+					return
+				}
+				out, err := deps.OrdersCreate.Execute(r.Context(), in)
+				if err != nil {
+					errWriter(w, r, err)
+					return
+				}
+				welsiprt.WriteJSON(w, 201, out)
+				return
+			}
+		}
+
+		if !cfg.DisableInternalRoutes {
+			if p == "/_welsip/health" || p == "/_welsip/live" || p == "/_welsip/ready" {
+				w.Header().Set("Allow", "GET, HEAD")
+				if cfg.JSONFallback {
+					errWriter(w, r, welsiprt.ErrMethodNotAllowed)
+				} else {
+					http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+				}
+				return
+			}
+		}
+		if p == "/api/v1/orders" {
+			w.Header().Set("Allow", "POST")
+			if cfg.JSONFallback {
+				errWriter(w, r, welsiprt.ErrMethodNotAllowed)
+			} else {
+				http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			}
+			return
+		}
+		if func() bool {
+			_s, _ok := strings.CutPrefix(p, "/api/v1/orders/")
+			return _ok && len(_s) > 0 && strings.IndexByte(_s, '/') < 0
+		}() {
+			w.Header().Set("Allow", "GET, HEAD")
+			if cfg.JSONFallback {
+				errWriter(w, r, welsiprt.ErrMethodNotAllowed)
+			} else {
+				http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			}
+			return
+		}
+		if func() bool {
+			_s, _ok := strings.CutPrefix(p, "/api/v1/auth/orders/")
+			return _ok && len(_s) > 0 && strings.IndexByte(_s, '/') < 0
+		}() {
+			w.Header().Set("Allow", "GET, HEAD")
+			if cfg.JSONFallback {
+				errWriter(w, r, welsiprt.ErrMethodNotAllowed)
+			} else {
+				http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			}
+			return
+		}
+		if cfg.JSONFallback {
+			errWriter(w, r, welsiprt.ErrNotFound)
+		} else {
+			http.NotFound(w, r)
+		}
+	})
 }
