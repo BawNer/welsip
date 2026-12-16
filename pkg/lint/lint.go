@@ -78,8 +78,31 @@ func LintProjectWithOptions(projectDir string, opts Options) ([]Issue, error) {
 		trackUsedComponents(feat)
 	}
 
+	usesTxAny := false
+
 	lintUnitBody := func(unit ir.Feature, kind string) {
 		if unit.UseCase != nil {
+			unitHasTx := false
+			txLine := unit.UseCase.StartLine
+			for _, d := range unit.Decorators {
+				if d.Name == "tx" {
+					unitHasTx = true
+					txLine = d.Line
+					usesTxAny = true
+					break
+				}
+			}
+			if unitHasTx && !disabled["tx-concurrent-await"] &&
+				(strings.Contains(unit.UseCase.Raw, "await.all(") || strings.Contains(unit.DesugaredUC, "welsiprt.NewGroup(")) {
+				issues = append(issues, Issue{
+					File:     unit.RelPath,
+					Line:     txLine,
+					Severity: "error",
+					Rule:     "tx-concurrent-await",
+					Message:  fmt.Sprintf("%s %s combines @tx with await.all/NewGroup; concurrent queries on a single SQL transaction connection fail or deadlock", kind, unit.Name),
+				})
+			}
+
 			bodyWithoutInjects := stripInjectLines(unit.UseCase.Raw)
 			if !disabled["unused-inject"] {
 				for _, dep := range unit.Injects {
@@ -231,6 +254,33 @@ func LintProjectWithOptions(projectDir string, opts Options) ([]Issue, error) {
 					Message:  fmt.Sprintf("feature %q should live under a bounded-context directory (e.g. features/<context>/<action>.wsp)", feat.RelPath),
 				})
 			}
+		}
+	}
+
+	if usesTxAny && !disabled["tx-noop-manager"] {
+		hasTxProvider := false
+		for _, p := range proj.Plugins {
+			if p == "sqlstore" {
+				hasTxProvider = true
+				break
+			}
+		}
+		if !hasTxProvider {
+			for _, cp := range proj.CustomProviders {
+				if cp.Port == "welsiprt.TxManager" {
+					hasTxProvider = true
+					break
+				}
+			}
+		}
+		if !hasTxProvider {
+			issues = append(issues, Issue{
+				File:     "welsip.json",
+				Line:     1,
+				Severity: "warning",
+				Rule:     "tx-noop-manager",
+				Message:  "@tx is used without sqlstore or a welsiprt.TxManager provider in welsip.json; pass di.WithTxManager(...) at runtime or @tx will run NoopTxManager",
+			})
 		}
 	}
 

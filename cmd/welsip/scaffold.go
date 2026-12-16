@@ -15,7 +15,7 @@ func runInit(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	dir := fs.String("dir", ".", "parent directory to create project in")
 	pluginsFlag := fs.String("plugins", "httpstd,memstore,openapi,metrics", "comma-separated plugins")
-	editionFlag := fs.String("edition", "2026", "syntax edition (2026 or pure-go)")
+	editionFlag := fs.String("edition", "pure-go", "syntax edition (pure-go or 2026)")
 	yes := fs.Bool("yes", false, "skip interactive prompts")
 
 	name, err := parseFlagsAndArg(fs, args)
@@ -41,7 +41,7 @@ func runInit(args []string) error {
 	}
 
 	if name == "" {
-		return fmt.Errorf("usage: welsip init <project-name> [--dir .] [--plugins httpstd,memstore,openapi,metrics] [--edition 2026] [--yes]")
+		return fmt.Errorf("usage: welsip init <project-name> [--dir .] [--plugins httpstd,memstore,openapi,metrics] [--edition pure-go] [--yes]")
 	}
 	cleanName := filepath.Base(filepath.Clean(name))
 	targetDir := filepath.Join(*dir, cleanName)
@@ -112,11 +112,12 @@ func runInit(args []string) error {
 <usecase>
   items := inject[ports.ItemsRepo]()
 
-  @tx
   @trace("items.create")
-  async func Execute(in Input) (Output, error) {
+  func Execute(ctx context.Context, in Input) (Output, error) {
     item := domain.NewItem(in.Title)
-    items.Save(item)?
+    if err := items.Save(ctx, item); err != nil {
+      return Output{}, err
+    }
     return Output{Item: item}, nil
   }
 </usecase>
@@ -124,7 +125,7 @@ func runInit(args []string) error {
 <test>
   func TestCreateItem(t *testing.T) {
     repo := &mocks.MockItemsRepo{}
-    uc := New(welsiprt.NoopTxManager{}, repo)
+    uc := New(repo)
     out, err := uc.Execute(context.Background(), Input{Title: "hello"})
     if err != nil || out.Item == nil || repo.SaveCalls != 1 {
       t.Fatalf("unexpected out=%+v calls=%d err=%v", out, repo.SaveCalls, err)
@@ -147,8 +148,11 @@ func runInit(args []string) error {
   items := inject[ports.ItemsRepo]()
 
   @trace("items.list")
-  async func Execute(in Input) (Output, error) {
-    all := items.List()?
+  func Execute(ctx context.Context, in Input) (Output, error) {
+    all, err := items.List(ctx)
+    if err != nil {
+      return Output{}, err
+    }
     return Output{
       Items: all,
       Count: len(all),
@@ -244,7 +248,7 @@ func runNewComponent(args []string) error {
 
 <usecase>
   @trace("%s")
-  async func Execute(in Input) (Output, error) {
+  func Execute(ctx context.Context, in Input) (Output, error) {
     _ = in
     return Output{OK: true}, nil
   }
@@ -311,7 +315,7 @@ func runNewFeature(args []string) error {
 
 <usecase>
   @trace("%s")
-  async func Execute(in Input) (Output, error) {
+  func Execute(ctx context.Context, in Input) (Output, error) {
     _ = in
     return Output{OK: true}, nil
   }
@@ -403,7 +407,7 @@ func runNewWorker(args []string) error {
 
 <usecase>
   @trace("%s")
-  async func Execute(in Input) (Output, error) {
+  func Execute(ctx context.Context, in Input) (Output, error) {
     _ = in
     return Output{}, nil
   }

@@ -28,7 +28,10 @@
       return nil, ErrEmptyItems
     }
 
-    total := items.reduce(int64(0), (acc, item) => acc + item.Price*int64(item.Qty))
+    var total int64
+    for _, item := range items {
+      total += item.Price * int64(item.Qty)
+    }
     seq := orderSeq.Add(1)
 
     return &Order{

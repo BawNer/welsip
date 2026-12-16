@@ -45,7 +45,6 @@ type appOptions struct {
 	jsonFallback                     bool
 	backgroundPool                   *welsiprt.BackgroundPool
 	provOrdersRepo                   ports.OrdersRepo
-	provTxManager                    welsiprt.TxManager
 	provCacheStore                   welsiprt.CacheStore
 	provEventBus                     welsiprt.EventBus
 	compOrdersQuoteShippingComponent ports.OrdersQuoteShippingComponent
@@ -173,10 +172,6 @@ func WithOrdersRepo(v ports.OrdersRepo) AppOption {
 	return func(o *appOptions) { o.provOrdersRepo = v }
 }
 
-func WithTxManager(v welsiprt.TxManager) AppOption {
-	return func(o *appOptions) { o.provTxManager = v }
-}
-
 func WithCacheStore(v welsiprt.CacheStore) AppOption {
 	return func(o *appOptions) { o.provCacheStore = v }
 }
@@ -214,13 +209,6 @@ func BuildApp(opts ...AppOption) *App {
 		ordersRepo = memstore.NewOrdersRepo()
 	}
 	_ = ordersRepo
-	var txManager welsiprt.TxManager
-	if cfg.provTxManager != nil {
-		txManager = cfg.provTxManager
-	} else {
-		txManager = welsiprt.NoopTxManager{}
-	}
-	_ = txManager
 	var cacheStore welsiprt.CacheStore
 	if cfg.provCacheStore != nil {
 		cacheStore = cfg.provCacheStore
@@ -242,7 +230,7 @@ func BuildApp(opts ...AppOption) *App {
 		ordersQuoteShippingComp = cmp_orders_quote_shipping.New(cacheStore)
 	}
 	_ = ordersQuoteShippingComp
-	ordersCreateUC := uc_orders_create.New(txManager, ordersRepo, eventBus, ordersQuoteShippingComp)
+	ordersCreateUC := uc_orders_create.New(ordersRepo, eventBus, ordersQuoteShippingComp)
 	ordersGetUC := uc_orders_get.New(cacheStore, ordersRepo)
 	ordersListUC := uc_orders_list.New(ordersRepo)
 	ordersOnCreatedUC := uc_orders_on_created.New()

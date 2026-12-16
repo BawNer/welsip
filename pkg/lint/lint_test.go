@@ -20,7 +20,7 @@ func writeFile(t *testing.T, p, c string) {
 
 func TestLintRules(t *testing.T) {
 	tmp := t.TempDir()
-	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"lintapp"}`)
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"lintapp","edition":"2026"}`)
 	writeFile(t, filepath.Join(tmp, "domain/item.wsp"), `
 <entity name="Item">
   ID string
@@ -77,7 +77,7 @@ func TestLintRules(t *testing.T) {
 
 func TestLintCleanProject(t *testing.T) {
 	tmp := t.TempDir()
-	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"cleanapp"}`)
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"cleanapp","edition":"2026"}`)
 	writeFile(t, filepath.Join(tmp, "features/ping/get.wsp"), `
 <route method="GET" path="/ping/{id}" />
 <contract>
@@ -343,5 +343,40 @@ func TestLintComponentsRules(t *testing.T) {
 	}
 	if len(issues2) != 0 {
 		t.Fatalf("expected 0 issues when unused-component is disabled, got %+v", issues2)
+	}
+}
+
+func TestLintTxRules(t *testing.T) {
+	tmp := t.TempDir()
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"txlint","edition":"2026","lint":{"disable":["missing-test"]}}`)
+	writeFile(t, filepath.Join(tmp, "features/orders/create.wsp"), `
+<route method="POST" path="/orders" />
+<contract>
+  input {}
+  output {}
+</contract>
+<usecase>
+  func work(ctx context.Context) (int, error) { return 1, nil }
+
+  @tx
+  async func Execute(in Input) (Output, error) {
+    _, _ = await.all(work(ctx), work(ctx))?
+    return Output{}, nil
+  }
+</usecase>
+`)
+	issues, err := LintProject(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := map[string]bool{}
+	for _, iss := range issues {
+		rules[iss.Rule] = true
+	}
+	if !rules["tx-concurrent-await"] {
+		t.Fatalf("expected tx-concurrent-await error, got %+v", issues)
+	}
+	if !rules["tx-noop-manager"] {
+		t.Fatalf("expected tx-noop-manager warning, got %+v", issues)
 	}
 }

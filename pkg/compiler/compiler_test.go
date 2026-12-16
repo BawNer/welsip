@@ -18,6 +18,7 @@ func TestCompileAndGoBuild(t *testing.T) {
 	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "sampleapp",
   "addr": ":18080",
+  "edition": "2026",
   "plugins": ["httpstd", "memstore", "openapi"]
 }`)
 
@@ -103,6 +104,7 @@ func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
 	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "v3app",
   "addr": ":18081",
+  "edition": "2026",
   "plugins": ["httpstd", "memstore", "openapi"]
 }`)
 
@@ -232,6 +234,7 @@ func (StaticGreeter) Greet(name string) string { return "hi " + name }
 `)
 	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "escapeapp",
+  "edition": "2026",
   "plugins": ["httpstd"],
   "providers": [
     {

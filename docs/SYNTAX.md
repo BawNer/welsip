@@ -73,23 +73,21 @@ Custom block handled by the `sqlstore` plugin. Generates `ports.<Port>`, a `data
 ```
 
 ### `<usecase>`
-Contains DI macros, decorators, and the feature execution function:
+Contains DI macros (`inject[...]()`), optional decorators, and standard Go execution (`"edition": "pure-go"`, default):
 - **DI Macro**: `orders := inject[ports.OrdersRepo]()`
-- **Decorators**: `@tx`, `@memo(ttl="1m", key="in.ID", swr="5m", invalidateOn="topic")` (or `@memo("static")`, zero-serde L1 typed cache), `@cache(ttl="30s", key="in.ID")`, `@trace("span.name")`, `@retry(3)` placed immediately before `func Execute` / `async func Execute`
-- **Async / Await**:
-  - `async func Execute(in ports.CreateOrderInput) (ports.CreateOrderOutput, error)`
-  - `fut := async fn(arg1, arg2)` and `res := await fut?`
-  - `a, b := await.all(fn1(ctx, x), fn2(ctx, y))?`
-- **Error propagation**: `val := expr?` or `stmt()?`
-- **Implicit `ctx`**: context-aware methods (such as injected `ports.*` repositories, `welsiprt.EventBus.Publish`, and local `func f(ctx context.Context, ...)` helpers) receive `ctx` automatically when omitted (`orders.Save(order)?`)
-- **Compile-time mapper**: `out := welsip.Map[Output](order)` expands to a direct struct literal matching fields (and `ID` ↔ `<Entity>ID`) at compile time
-- **Arrow functions**:
-  - `items.filter(i => i.Qty > 0)`
-  - `items.filter(i => i.Qty > 0).map(i => i.SKU)` (fused into a single zero-intermediate-allocation loop; element type inferred automatically when resolvable)
-  - `items.reduce(int64(0), (acc, i) => acc + i.Price*int64(i.Qty))`
-  - `items.map[string](i => i.SKU)` or `items.map(i => i.SKU)`
-  - `(a int, b int) int => a + b`
-- **Nullish coalescing**: `val := a ?? fallback`
+- **Decorators** (placed immediately before `func Execute`):
+  - `@tx` — wraps `Execute` in `welsiprt.TxManager.WithinTx`. `SQLTxManager` propagates nested `@tx` calls via SQL `SAVEPOINT` (safe on single-connection pools like SQLite), guarantees rollback on `panic`, joins rollback errors, and runs `welsiprt.AfterCommit(ctx, fn)` callbacks only after the root transaction commits.
+  - `@memo(ttl="1m", key="in.ID", swr="5m", invalidateOn="topic")` (or `@memo("static")`) — zero-serde L1 typed in-process cache.
+  - `@cache(ttl="30s", key="in.ID")` — cache-aside wrapper over `welsiprt.CacheStore` (uses generated `AppendJSON`/`UnmarshalJSONBytes` when present).
+  - `@trace("span.name")`, `@retry(3)` (skips non-retryable `ValidationError`, non-408/409/429 4xx `DomainError`, and context cancellation).
+
+#### Opt-In Go+ Sugar (`"edition": "2026"` in `welsip.json`)
+Projects that explicitly set `"edition": "2026"` (or individual `"sugar"` flags) also support:
+- **Async / Await**: `async func Execute(in Input) (Output, error)`, `fut := async fn(x)`, `a, b := await.all(...)` (rejected inside `@tx` by `welsip lint` rule `tx-concurrent-await`).
+- **Error propagation**: `val := expr?` / `stmt()?`
+- **Implicit `ctx`**: auto-threaded into context-aware calls (`orders.Save(order)?`)
+- **Compile-time mapper**: `out := welsip.Map[Output](order)`
+- **Arrow functions & Nullish**: `.filter(i => i.Qty > 0)`, `.map(...)`, `.reduce(...)`, `a ?? fallback`
 
 ### `<test>`
 Optional unit test block compiled into `internal/gen/usecase/<feature>/usecase_test.go` with access to auto-generated `mocks.Mock<Port>` implementations and executed by `welsip test`.

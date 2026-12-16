@@ -1,5 +1,6 @@
 {
   "module": "github.com/BawNer/welsip/benchmarks/welsipapp",
   "addr": ":8080",
+  "edition": "2026",
   "plugins": ["httpstd"]
 }

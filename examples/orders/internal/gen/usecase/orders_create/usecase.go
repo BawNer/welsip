@@ -3,7 +3,6 @@ package orders_create
 
 import (
 	"context"
-	"fmt"
 	"github.com/BawNer/welsip/runtime/welsiprt"
 	"orders/internal/gen/domain"
 	"orders/internal/gen/ports"
@@ -13,15 +12,13 @@ type Input = ports.OrdersCreateInput
 type Output = ports.OrdersCreateOutput
 
 type UseCase struct {
-	tx       welsiprt.TxManager
 	orders   ports.OrdersRepo
 	bus      welsiprt.EventBus
 	shipping ports.OrdersQuoteShippingComponent
 }
 
-func New(tx welsiprt.TxManager, orders ports.OrdersRepo, bus welsiprt.EventBus, shipping ports.OrdersQuoteShippingComponent) *UseCase {
+func New(orders ports.OrdersRepo, bus welsiprt.EventBus, shipping ports.OrdersQuoteShippingComponent) *UseCase {
 	return &UseCase{
-		tx:       tx,
 		orders:   orders,
 		bus:      bus,
 		shipping: shipping,
@@ -35,8 +32,6 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 		out, err = uc.execute(ctx, in)
 		return err
 	}
-	prevTx := run
-	run = func(ctx context.Context) error { return uc.tx.WithinTx(ctx, prevTx) }
 	prevTrace := run
 	run = func(ctx context.Context) error { return welsiprt.Trace(ctx, "orders.create", prevTrace) }
 	if err := run(ctx); err != nil {
@@ -51,7 +46,6 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 // welsip:inject bus
 // welsip:inject shipping
 
-// welsip:decorator @tx
 // welsip:decorator @trace
 func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	orders := uc.orders
@@ -61,42 +55,47 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	shipping := uc.shipping
 	_ = shipping
 
-	_fSrc0 := in.Items
-	_fOut0 := _fSrc0[:0:0]
-	for _, i := range _fSrc0 {
-		if i.Qty > 0 {
-			_fOut0 = append(_fOut0, i)
+	validItems := make([]domain.OrderItem, 0, len(in.Items))
+	for _, item := range in.Items {
+		if item.Qty > 0 {
+			validItems = append(validItems, item)
 		}
 	}
-	validItems := _fOut0
 
-	_g0 := welsiprt.NewGroup(ctx)
-	_s0_0 := welsiprt.Group2(_g0, checkUserQuota, _g0.Ctx(), in.UserID)
-	_s0_1 := welsiprt.Group2(_g0, shipping.Execute, _g0.Ctx(), ports.OrdersQuoteShippingInput{UserID: in.UserID, ItemCount: len(validItems)})
-	if _gerr0 := _g0.Wait(); _gerr0 != nil {
-		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/create.wsp:31: %w", _gerr0)
+	if ok, err := checkUserQuota(ctx, in.UserID); err != nil {
+		return Output{}, err
+	} else if !ok {
+		return Output{}, domain.ErrEmptyItems
 	}
-	_, quote := _s0_0.Val(), _s0_1.Val()
 
-	_t0_0, _err0 := domain.NewOrder(in.UserID, validItems)
-	if _err0 != nil {
-		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/create.wsp:47: %w", _err0)
+	quote, err := shipping.Execute(ctx, ports.OrdersQuoteShippingInput{
+		UserID:    in.UserID,
+		ItemCount: len(validItems),
+	})
+	if err != nil {
+		return Output{}, err
 	}
-	order := _t0_0
+
+	order, err := domain.NewOrder(in.UserID, validItems)
+	if err != nil {
+		return Output{}, err
+	}
 	order.Total += quote.ShippingCost
-	order.Status = welsiprt.Coalesce(in.Status, "pending")
-
-	if _err1 := orders.Save(ctx, order); _err1 != nil {
-		var _z1_0 Output
-		return _z1_0, fmt.Errorf("features/orders/create.wsp:56: %w", _err1)
+	if in.Status != "" {
+		order.Status = in.Status
 	}
 
-	out := Output{OrderID: order.ID, Total: order.Total, Status: order.Status}
-	if _err2 := bus.Publish(ctx, "order.created", out); _err2 != nil {
-		var _z2_0 Output
-		return _z2_0, fmt.Errorf("features/orders/create.wsp:62: %w", _err2)
+	if err := orders.Save(ctx, order); err != nil {
+		return Output{}, err
+	}
+
+	out := Output{
+		OrderID: order.ID,
+		Total:   order.Total,
+		Status:  order.Status,
+	}
+	if err := bus.Publish(ctx, "order.created", out); err != nil {
+		return Output{}, err
 	}
 
 	return out, nil

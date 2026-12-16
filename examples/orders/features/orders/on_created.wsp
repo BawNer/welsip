@@ -14,7 +14,7 @@
   import "log/slog"
 
   @trace("orders.on_created")
-  async func Execute(in Input) (Output, error) {
+  func Execute(ctx context.Context, in Input) (Output, error) {
     slog.Info("order created event received", "order_id", in.OrderID, "total", in.Total, "status", in.Status)
     return Output{}, nil
   }

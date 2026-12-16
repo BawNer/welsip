@@ -23,24 +23,50 @@
   bus      := inject[welsiprt.EventBus]()
   shipping := inject[ports.OrdersQuoteShippingComponent]()
 
-  @tx
   @trace("orders.create")
-  async func Execute(in Input) (Output, error) {
-    validItems := in.Items.filter(i => i.Qty > 0)
+  func Execute(ctx context.Context, in Input) (Output, error) {
+    validItems := make([]domain.OrderItem, 0, len(in.Items))
+    for _, item := range in.Items {
+      if item.Qty > 0 {
+        validItems = append(validItems, item)
+      }
+    }
 
-    _, quote := await.all(
-      checkUserQuota(in.UserID),
-      shipping.Execute(ports.OrdersQuoteShippingInput{UserID: in.UserID, ItemCount: len(validItems)}),
-    )?
+    if ok, err := checkUserQuota(ctx, in.UserID); err != nil {
+      return Output{}, err
+    } else if !ok {
+      return Output{}, domain.ErrEmptyItems
+    }
 
-    order := domain.NewOrder(in.UserID, validItems)?
+    quote, err := shipping.Execute(ctx, ports.OrdersQuoteShippingInput{
+      UserID:    in.UserID,
+      ItemCount: len(validItems),
+    })
+    if err != nil {
+      return Output{}, err
+    }
+
+    order, err := domain.NewOrder(in.UserID, validItems)
+    if err != nil {
+      return Output{}, err
+    }
     order.Total += quote.ShippingCost
-    order.Status = in.Status ?? "pending"
+    if in.Status != "" {
+      order.Status = in.Status
+    }
 
-    orders.Save(order)?
+    if err := orders.Save(ctx, order); err != nil {
+      return Output{}, err
+    }
 
-    out := welsip.Map[Output](order)
-    bus.Publish("order.created", out)?
+    out := Output{
+      OrderID: order.ID,
+      Total:   order.Total,
+      Status:  order.Status,
+    }
+    if err := bus.Publish(ctx, "order.created", out); err != nil {
+      return Output{}, err
+    }
 
     return out, nil
   }
@@ -71,7 +97,7 @@
       },
     }
 
-    uc := New(welsiprt.NoopTxManager{}, repo, bus, shippingMock)
+    uc := New(repo, bus, shippingMock)
     out, err := uc.Execute(context.Background(), Input{
       UserID: "u-1",
       Items:  []domain.OrderItem{{SKU: "A1", Qty: 2, Price: 500}},

@@ -3,8 +3,8 @@ package orders_list
 
 import (
 	"context"
-	"fmt"
 	"github.com/BawNer/welsip/runtime/welsiprt"
+	"orders/internal/gen/domain"
 	"orders/internal/gen/ports"
 )
 
@@ -45,22 +45,18 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	orders := uc.orders
 	_ = orders
 
-	_t0_0, _err0 := orders.List(ctx)
-	if _err0 != nil {
-		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/list.wsp:19: %w", _err0)
+	all, err := orders.List(ctx)
+	if err != nil {
+		return Output{}, err
 	}
-	all := _t0_0
 	result := all
 	if in.Status != "" {
-		_fSrc0 := all
-		_fOut0 := _fSrc0[:0:0]
-		for _, o := range _fSrc0 {
+		result = make([]*domain.Order, 0, len(all))
+		for _, o := range all {
 			if o.Status == in.Status {
-				_fOut0 = append(_fOut0, o)
+				result = append(result, o)
 			}
 		}
-		result = _fOut0
 	}
 	return Output{
 		Orders: result,
