@@ -32,8 +32,7 @@ var (
 	ErrOrderNotFound = welsiprt.NewDomainError("ErrOrderNotFound", "order not found", 404)
 )
 
-//line domain/order.wsp:22
-
+//line domain/order.wsp:23
 var orderSeq atomic.Int64
 
 func NewOrder(userID string, items []OrderItem) (*Order, error) {

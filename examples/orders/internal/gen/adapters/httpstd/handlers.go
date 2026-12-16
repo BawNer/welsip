@@ -62,7 +62,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 			return
 		}
 		var in ports.OrdersCreateInput
-		if err := welsiprt.DecodeJSON(r, &in); err != nil {
+		if err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {
 			errWriter(w, r, err)
 			return
 		}

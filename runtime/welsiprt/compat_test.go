@@ -90,5 +90,14 @@ func TestRuntimeAPICompatibilityContract(t *testing.T) {
 	_ = ErrInvalidMultipart
 	_ = Null[string]()
 	_ = Some("ok")
+
+	// v1.4.0 API contracts
+	var _ int64 = DefaultMaxBodyBytes
+	var _ func(http.ResponseWriter, *http.Request, any, int64) error = DecodeJSONWithLimit
+	var _ func(http.ResponseWriter, *http.Request, any, int64) error = DecodeJSONOptionalWithLimit
+	var _ func(http.ResponseWriter, *http.Request, int64, int64) error = ParseMultipartFormWithLimit
+	var _ func([]ValidationIssue) *ValidationError = NewValidationIssues
+	var _ func(string) bool = IsValidEmail
+	_ = ValidationIssue{}
 	_ = ctx
 }

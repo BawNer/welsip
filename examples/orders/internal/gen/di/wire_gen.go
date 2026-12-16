@@ -37,6 +37,7 @@ type appOptions struct {
 	disableDefaultMiddleware bool
 	disableInternalRoutes    bool
 	basePath                 string
+	maxBodyBytes             int64
 	provOrdersRepo           ports.OrdersRepo
 	provTxManager            welsiprt.TxManager
 	provCacheStore           welsiprt.CacheStore
@@ -131,6 +132,12 @@ func WithBasePath(prefix string) AppOption {
 	}
 }
 
+func WithMaxBodyBytes(limit int64) AppOption {
+	return func(o *appOptions) {
+		o.maxBodyBytes = limit
+	}
+}
+
 func WithOrdersRepo(v ports.OrdersRepo) AppOption {
 	return func(o *appOptions) { o.provOrdersRepo = v }
 }
@@ -216,6 +223,7 @@ func BuildApp(opts ...AppOption) *App {
 		RateLimitStore:        cfg.rateLimitStore,
 		TrustedProxies:        cfg.trustedProxies,
 		DisableInternalRoutes: cfg.disableInternalRoutes,
+		MaxBodyBytes:          cfg.maxBodyBytes,
 	}
 	_ = httpCfg
 	rootMux := http.NewServeMux()

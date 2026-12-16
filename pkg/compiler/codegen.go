@@ -116,12 +116,40 @@ func emitDomainFile(df ir.DomainFile, desugaredCode string, explicitImports []st
 	}
 
 	if df.CodeBlock != nil && strings.TrimSpace(desugaredCode) != "" {
-		b.WriteString(fmt.Sprintf("//line %s:%d\n", df.RelPath, df.CodeBlock.StartLine))
-		b.WriteString(desugaredCode)
-		b.WriteString("\n")
+		emitCodeBlockWithLineDirective(&b, df.RelPath, df.CodeBlock.StartLine, desugaredCode)
 	}
 
 	return b.String()
+}
+
+func emitCodeBlockWithLineDirective(b *strings.Builder, relPath string, startLine int, code string) {
+	lines := strings.Split(code, "\n")
+	i := 0
+	for i < len(lines) && strings.TrimSpace(lines[i]) == "" {
+		i++
+		startLine++
+	}
+	if i >= len(lines) {
+		return
+	}
+	trimmed := lines[i:]
+	commentEnd := 0
+	for commentEnd < len(trimmed) && strings.HasPrefix(strings.TrimSpace(trimmed[commentEnd]), "//") {
+		commentEnd++
+	}
+	if commentEnd > 0 && commentEnd < len(trimmed) && strings.TrimSpace(trimmed[commentEnd]) != "" {
+		for j := 0; j < commentEnd; j++ {
+			b.WriteString(trimmed[j] + "\n")
+		}
+		b.WriteString("//\n")
+		b.WriteString(fmt.Sprintf("//line %s:%d\n", relPath, startLine+commentEnd))
+		b.WriteString(strings.Join(trimmed[commentEnd:], "\n"))
+		b.WriteString("\n")
+		return
+	}
+	b.WriteString(fmt.Sprintf("//line %s:%d\n", relPath, startLine))
+	b.WriteString(strings.Join(trimmed, "\n"))
+	b.WriteString("\n")
 }
 
 func emitUseCasePorts(proj *ir.Project) string {
@@ -130,6 +158,7 @@ func emitUseCasePorts(proj *ir.Project) string {
 	}
 	aliasImports := map[string]string{}
 	needsStrings := false
+	needsUTF8 := false
 	needsRuntime := false
 	hasDomainRef := false
 
@@ -151,18 +180,15 @@ func emitUseCasePorts(proj *ir.Project) string {
 			if strings.Contains(fld.Type, "domain.") {
 				hasDomainRef = true
 			}
-			if strings.Contains(fld.Type, "welsiprt.") || emitFieldValidation(fld) != "" {
+			valCode, usesStr, usesRuneLen := emitFieldValidation(fld)
+			if strings.Contains(fld.Type, "welsiprt.") || valCode != "" {
 				needsRuntime = true
 			}
-			if len(fld.Normalize) > 0 {
+			if usesStr || emitFieldNormalization(fld) != "" {
 				needsStrings = true
 			}
-			for _, rule := range fld.Validate {
-				if rule == "required" || strings.HasPrefix(rule, "min=") || strings.HasPrefix(rule, "max=") {
-					if fld.Type == "string" {
-						needsStrings = true
-					}
-				}
+			if usesRuneLen {
+				needsUTF8 = true
 			}
 		}
 		for _, fld := range f.Contract.Output {
@@ -179,6 +205,9 @@ func emitUseCasePorts(proj *ir.Project) string {
 	}
 	if needsStrings {
 		impSet["strings"] = struct{}{}
+	}
+	if needsUTF8 {
+		impSet["unicode/utf8"] = struct{}{}
 	}
 	if hasDomainRef {
 		impSet[path.Join(proj.ModulePath, proj.OutDir, "domain")] = struct{}{}
@@ -214,23 +243,26 @@ func emitUseCasePorts(proj *ir.Project) string {
 			b.WriteString("}\n\n")
 		}
 
-		// Zero-reflection Validate() collecting all invalid fields
+		// Zero-reflection Validate() collecting structured invalid field issues
 		b.WriteString(fmt.Sprintf("func (in %s) Validate() error {\n", inName))
 		var valChecks strings.Builder
 		if f.Contract != nil {
 			for _, fld := range f.Contract.Input {
-				valChecks.WriteString(emitFieldValidation(fld))
+				valCode, _, _ := emitFieldValidation(fld)
+				valChecks.WriteString(valCode)
 			}
 		}
 		if valChecks.Len() > 0 {
-			b.WriteString("\tvar _errs map[string]string\n")
-			b.WriteString("\t_addErr := func(field, msg string) {\n")
-			b.WriteString("\t\tif _errs == nil {\n\t\t\t_errs = make(map[string]string)\n\t\t}\n")
-			b.WriteString("\t\tif _, exists := _errs[field]; !exists {\n\t\t\t_errs[field] = msg\n\t\t}\n")
+			b.WriteString("\tvar _issues []welsiprt.ValidationIssue\n")
+			b.WriteString("\t_seen := map[string]struct{}{}\n")
+			b.WriteString("\t_addErr := func(field, rule, param, msg string) {\n")
+			b.WriteString("\t\tif _, exists := _seen[field]; exists {\n\t\t\treturn\n\t\t}\n")
+			b.WriteString("\t\t_seen[field] = struct{}{}\n")
+			b.WriteString("\t\t_issues = append(_issues, welsiprt.ValidationIssue{Field: field, Rule: rule, Param: param, Message: msg})\n")
 			b.WriteString("\t}\n")
 			b.WriteString(valChecks.String())
-			b.WriteString("\tif len(_errs) > 0 {\n")
-			b.WriteString("\t\treturn welsiprt.NewValidationErrors(_errs)\n")
+			b.WriteString("\tif len(_issues) > 0 {\n")
+			b.WriteString("\t\treturn welsiprt.NewValidationIssues(_issues)\n")
 			b.WriteString("\t}\n")
 		}
 		b.WriteString("\treturn nil\n}\n\n")
@@ -289,50 +321,135 @@ func emitFieldNormalization(fld ir.Field) string {
 	return b.String()
 }
 
-func emitFieldValidation(fld ir.Field) string {
-	var b strings.Builder
-	for _, rule := range fld.Validate {
-		switch {
-		case rule == "required":
-			switch {
-			case fld.Type == "string":
-				b.WriteString(fmt.Sprintf("\tif strings.TrimSpace(in.%s) == \"\" {\n\t\t_addErr(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
-			case strings.HasPrefix(fld.Type, "*"):
-				b.WriteString(fmt.Sprintf("\tif in.%s == nil {\n\t\t_addErr(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
-			case strings.HasPrefix(fld.Type, "[]"):
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) == 0 {\n\t\t_addErr(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
-			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
-				b.WriteString(fmt.Sprintf("\tif in.%s == 0 {\n\t\t_addErr(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
-			}
-		case strings.HasPrefix(rule, "min="):
-			n, err := strconv.Atoi(strings.TrimPrefix(rule, "min="))
-			if err != nil {
-				continue
-			}
-			switch {
-			case fld.Type == "string":
-				b.WriteString(fmt.Sprintf("\tif len(strings.TrimSpace(in.%s)) < %d {\n\t\t_addErr(%q, \"length must be at least %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
-			case strings.HasPrefix(fld.Type, "[]"):
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) < %d {\n\t\t_addErr(%q, \"must contain at least %d item(s)\")\n\t}\n", fld.Name, n, fld.JSONName, n))
-			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
-				b.WriteString(fmt.Sprintf("\tif in.%s < %d {\n\t\t_addErr(%q, \"must be at least %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
-			}
-		case strings.HasPrefix(rule, "max="):
-			n, err := strconv.Atoi(strings.TrimPrefix(rule, "max="))
-			if err != nil {
-				continue
-			}
-			switch {
-			case fld.Type == "string":
-				b.WriteString(fmt.Sprintf("\tif len(strings.TrimSpace(in.%s)) > %d {\n\t\t_addErr(%q, \"length must be at most %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
-			case strings.HasPrefix(fld.Type, "[]"):
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) > %d {\n\t\t_addErr(%q, \"must contain at most %d item(s)\")\n\t}\n", fld.Name, n, fld.JSONName, n))
-			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
-				b.WriteString(fmt.Sprintf("\tif in.%s > %d {\n\t\t_addErr(%q, \"must be at most %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
+func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 bool) {
+	rules := fld.ValidationRules
+	if len(rules) == 0 && len(fld.Validate) > 0 {
+		for _, r := range fld.Validate {
+			if rn, rp, ok := strings.Cut(r, "="); ok {
+				rules = append(rules, ir.ValidationRule{Rule: rn, Param: rp})
+			} else {
+				rules = append(rules, ir.ValidationRule{Rule: r})
 			}
 		}
 	}
-	return b.String()
+	var b strings.Builder
+	for _, vr := range rules {
+		switch vr.Rule {
+		case "required":
+			msg := vr.Message
+			if msg == "" {
+				msg = "is required"
+			}
+			switch {
+			case fld.Type == "string":
+				usesStrings = true
+				b.WriteString(fmt.Sprintf("\tif strings.TrimSpace(in.%s) == \"\" {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+			case fld.Type == "*string":
+				usesStrings = true
+				b.WriteString(fmt.Sprintf("\tif in.%s == nil || strings.TrimSpace(*in.%s) == \"\" {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.Name, fld.JSONName, msg))
+			case fld.Type == "welsiprt.Nullable[string]":
+				usesStrings = true
+				b.WriteString(fmt.Sprintf("\tif !in.%s.Valid || strings.TrimSpace(in.%s.Value) == \"\" {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.Name, fld.JSONName, msg))
+			case strings.HasPrefix(fld.Type, "welsiprt.Nullable["):
+				b.WriteString(fmt.Sprintf("\tif !in.%s.Valid {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+			case strings.HasPrefix(fld.Type, "*"):
+				b.WriteString(fmt.Sprintf("\tif in.%s == nil {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+			case strings.HasPrefix(fld.Type, "[]"):
+				b.WriteString(fmt.Sprintf("\tif len(in.%s) == 0 {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
+				b.WriteString(fmt.Sprintf("\tif in.%s == 0 {\n\t\t_addErr(%q, \"required\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+			}
+		case "email":
+			msg := vr.Message
+			if msg == "" {
+				msg = "must be a valid email address"
+			}
+			switch fld.Type {
+			case "string":
+				usesStrings = true
+				b.WriteString(fmt.Sprintf("\tif _s := strings.TrimSpace(in.%s); _s != \"\" && !welsiprt.IsValidEmail(_s) {\n\t\t_addErr(%q, \"email\", \"\", %q)\n\t}\n", fld.Name, fld.JSONName, msg))
+			case "*string":
+				usesStrings = true
+				b.WriteString(fmt.Sprintf("\tif in.%s != nil {\n\t\tif _s := strings.TrimSpace(*in.%s); _s != \"\" && !welsiprt.IsValidEmail(_s) {\n\t\t\t_addErr(%q, \"email\", \"\", %q)\n\t\t}\n\t}\n", fld.Name, fld.Name, fld.JSONName, msg))
+			case "welsiprt.Nullable[string]":
+				usesStrings = true
+				b.WriteString(fmt.Sprintf("\tif in.%s.Valid {\n\t\tif _s := strings.TrimSpace(in.%s.Value); _s != \"\" && !welsiprt.IsValidEmail(_s) {\n\t\t\t_addErr(%q, \"email\", \"\", %q)\n\t\t}\n\t}\n", fld.Name, fld.Name, fld.JSONName, msg))
+			}
+		case "min":
+			n, err := strconv.Atoi(vr.Param)
+			if err != nil {
+				continue
+			}
+			msg := vr.Message
+			switch {
+			case fld.Type == "string":
+				usesStrings, usesUTF8 = true, true
+				if msg == "" {
+					msg = fmt.Sprintf("length must be at least %d", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif utf8.RuneCountInString(strings.TrimSpace(in.%s)) < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+			case fld.Type == "*string":
+				usesStrings, usesUTF8 = true, true
+				if msg == "" {
+					msg = fmt.Sprintf("length must be at least %d", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif in.%s != nil && utf8.RuneCountInString(strings.TrimSpace(*in.%s)) < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, fld.Name, n, fld.JSONName, vr.Param, msg))
+			case fld.Type == "welsiprt.Nullable[string]":
+				usesStrings, usesUTF8 = true, true
+				if msg == "" {
+					msg = fmt.Sprintf("length must be at least %d", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif in.%s.Valid && utf8.RuneCountInString(strings.TrimSpace(in.%s.Value)) < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, fld.Name, n, fld.JSONName, vr.Param, msg))
+			case strings.HasPrefix(fld.Type, "[]"):
+				if msg == "" {
+					msg = fmt.Sprintf("must contain at least %d item(s)", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif len(in.%s) < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
+				if msg == "" {
+					msg = fmt.Sprintf("must be at least %d", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif in.%s < %d {\n\t\t_addErr(%q, \"min\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+			}
+		case "max":
+			n, err := strconv.Atoi(vr.Param)
+			if err != nil {
+				continue
+			}
+			msg := vr.Message
+			switch {
+			case fld.Type == "string":
+				usesStrings, usesUTF8 = true, true
+				if msg == "" {
+					msg = fmt.Sprintf("length must be at most %d", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif utf8.RuneCountInString(strings.TrimSpace(in.%s)) > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+			case fld.Type == "*string":
+				usesStrings, usesUTF8 = true, true
+				if msg == "" {
+					msg = fmt.Sprintf("length must be at most %d", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif in.%s != nil && utf8.RuneCountInString(strings.TrimSpace(*in.%s)) > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, fld.Name, n, fld.JSONName, vr.Param, msg))
+			case fld.Type == "welsiprt.Nullable[string]":
+				usesStrings, usesUTF8 = true, true
+				if msg == "" {
+					msg = fmt.Sprintf("length must be at most %d", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif in.%s.Valid && utf8.RuneCountInString(strings.TrimSpace(in.%s.Value)) > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, fld.Name, n, fld.JSONName, vr.Param, msg))
+			case strings.HasPrefix(fld.Type, "[]"):
+				if msg == "" {
+					msg = fmt.Sprintf("must contain at most %d item(s)", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif len(in.%s) > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
+				if msg == "" {
+					msg = fmt.Sprintf("must be at most %d", n)
+				}
+				b.WriteString(fmt.Sprintf("\tif in.%s > %d {\n\t\t_addErr(%q, \"max\", %q, %q)\n\t}\n", fld.Name, n, fld.JSONName, vr.Param, msg))
+			}
+		}
+	}
+	return b.String(), usesStrings, usesUTF8
 }
 
 func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string) string {
@@ -759,6 +876,7 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		"WithoutDefaultMiddleware": true,
 		"WithoutInternalRoutes":    true,
 		"WithBasePath":             true,
+		"WithMaxBodyBytes":         true,
 	}
 
 	var orderedProviders []*diProviderEntry
@@ -853,6 +971,7 @@ type appOptions struct {
 	disableDefaultMiddleware bool
 	disableInternalRoutes    bool
 	basePath                 string
+	maxBodyBytes             int64
 `)
 	for _, e := range orderedProviders {
 		b.WriteString(fmt.Sprintf("\t%s %s\n", e.Field, e.PortType))
@@ -944,6 +1063,12 @@ func WithoutInternalRoutes() AppOption {
 func WithBasePath(prefix string) AppOption {
 	return func(o *appOptions) {
 		o.basePath = prefix
+	}
+}
+
+func WithMaxBodyBytes(limit int64) AppOption {
+	return func(o *appOptions) {
+		o.maxBodyBytes = limit
 	}
 }
 
@@ -1092,6 +1217,7 @@ func BuildApp(opts ...AppOption) *App {
 		RateLimitStore:        cfg.rateLimitStore,
 		TrustedProxies:        cfg.trustedProxies,
 		DisableInternalRoutes: cfg.disableInternalRoutes,
+		MaxBodyBytes:          cfg.maxBodyBytes,
 	}
 	_ = httpCfg
 `)

@@ -109,7 +109,7 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 					b.WriteString(fmt.Sprintf("\t\t\t%s %s `json:%q`\n", fld.Name, fld.Type, fld.JSONName))
 				}
 				b.WriteString("\t\t}\n")
-				b.WriteString("\t\tif err := welsiprt.DecodeJSON(r, &_rpcIn); err != nil {\n")
+				b.WriteString("\t\tif err := welsiprt.DecodeJSONWithLimit(w, r, &_rpcIn, cfg.MaxBodyBytes); err != nil {\n")
 				b.WriteString("\t\t\terrWriter(w, r, err)\n")
 				b.WriteString("\t\t\treturn\n")
 				b.WriteString("\t\t}\n")
@@ -118,7 +118,7 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 					b.WriteString(fmt.Sprintf("\t\tin.%s = _rpcIn.%s\n", fld.Name, fld.Name))
 				}
 			} else {
-				b.WriteString("\t\tif err := welsiprt.DecodeJSON(r, &in); err != nil {\n")
+				b.WriteString("\t\tif err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {\n")
 				b.WriteString("\t\t\terrWriter(w, r, err)\n")
 				b.WriteString("\t\t\treturn\n")
 				b.WriteString("\t\t}\n")

@@ -2,6 +2,11 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.4.0 — 2026-12-16
+- **Configurable `MaxBodyBytes` (`413 ErrBodyTooLarge`)**: Added `HTTPMuxConfig.MaxBodyBytes` and `di.WithMaxBodyBytes(limit)` backed by `http.MaxBytesReader` inside `DecodeJSONWithLimit`, `DecodeJSONOptionalWithLimit`, and `ParseMultipartFormWithLimit` (replacing silent `io.LimitReader` truncation so oversized JSON/multipart bodies return `413` after `CSRFMiddleware`).
+- **Localized & Custom Validation in `<contract>`**: Added `welsiprt.ValidationIssue` (`Field`, `Rule`, `Param`, `Message`) and `NewValidationIssues` for global rule translation in `ErrorWriter`, plus shorthand annotations `@required("...")`, `@min(n, "...")`, `@max(n, "...")`, `@email("...")` (`welsiprt.IsValidEmail`), field-level `@msg("...")`, pointer/`welsiprt.Nullable[string]` validation, and rune-accurate (`utf8.RuneCountInString`) length checks.
+- **Fixed `<domain>` `import (...)` + Doc Comment `gofmt -l` Edge Case**: Trims stripped import blank lines cleanly and orders doc comments above `//\n//line` in `emitDomainFile`, verified by regression tests calling `gofmt -l` directly.
+
 ## v1.3.0 — 2026-12-16
 - **Rebrand (`gwan` / `.gwan` → `welsip` / `.wsp`)**:
   - Renamed module and GitHub repository from `github.com/BawNer/gwan` to `github.com/BawNer/welsip` to avoid name collisions with G-WAN / `.gn` / `.sip`.

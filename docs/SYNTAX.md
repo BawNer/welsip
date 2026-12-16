@@ -43,7 +43,8 @@ Self-closing block handled by the `rpc` plugin. Generates Protobuf v3 schema (`a
 ### `<contract>`
 Declares optional Go `import` statements (to reference external DTO types directly) plus `input { ... }` and/or `output { ... }` DTO structs with compile-time annotations:
 - `@normalize("trim,lower")` — runs `Input.Normalize()` automatically before `Input.Validate()` (supports `string`, `*string`, and `welsiprt.Nullable[string]`)
-- `@validate("required")`, `@validate("min=1")` — zero-reflection validation collecting all field errors into `Input.Validate() error`
+- `@validate("required")`, `@validate("min=1")`, `@validate("email")` — zero-reflection validation collecting all field errors into `Input.Validate() error` (with structured `ValidationIssue` metadata for global translation)
+- Validation shorthands with optional custom/localized messages: `@required("обязательное поле")`, `@min(2, "от 2 символов")`, `@max(32, "не более 32 символов")`, `@email("не похоже на e-mail")`, and field-level fallback `@msg("2–32 символа")` (`min`/`max` count UTF-8 runes for strings)
 - `@from("path.id")`, `@from("query.status")`, `@from("header.x-request-id")`, `@from("auth.sub")`, `@from("form.title")`, `@from("file.avatar")` — parameter, claim, form, and multipart `*welsiprt.UploadedFile` binding (automatically tagged `json:"-"` unless overridden by `@json`)
 - `@json("custom_name")` — explicit JSON field tag (defaults to `snake_case`, or `"-"` for `@from` fields)
 - Tri-state PATCH fields via `welsiprt.Nullable[T]` (`Set`, `Valid`, `Value` distinguishing omitted, `null`, and set)

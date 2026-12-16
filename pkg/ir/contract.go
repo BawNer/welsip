@@ -13,7 +13,6 @@ import (
 )
 
 var (
-	annotRe   = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_]*)(?:\(([^)]*)\))?`)
 	errLineRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"((?:\\.|[^"\\])*)"(.*)$`)
 )
 
@@ -373,8 +372,21 @@ func parseFields(file, content string, startLine int) ([]Field, []string, error)
 		}
 
 		hasExplicitJSON := false
+		fieldMsg := ""
 		if annotPart != "" {
 			f.Annotations = parseAnnotations(annotPart)
+			addRule := func(rule, param, msg string) {
+				canonical := rule
+				if param != "" {
+					canonical = rule + "=" + param
+				}
+				f.Validate = append(f.Validate, canonical)
+				f.ValidationRules = append(f.ValidationRules, ValidationRule{
+					Rule:    rule,
+					Param:   param,
+					Message: msg,
+				})
+			}
 			for _, a := range f.Annotations {
 				switch a.Name {
 				case "json":
@@ -387,13 +399,29 @@ func parseFields(file, content string, startLine int) ([]Field, []string, error)
 					}
 				case "from":
 					f.From = a.Arg
+				case "msg":
+					fieldMsg = a.Arg
 				case "validate":
 					for _, rule := range strings.Split(a.Arg, ",") {
 						rule = strings.TrimSpace(rule)
-						if rule != "" {
-							f.Validate = append(f.Validate, rule)
+						if rule == "" {
+							continue
+						}
+						if rName, rParam, hasEq := strings.Cut(rule, "="); hasEq {
+							addRule(strings.TrimSpace(rName), strings.TrimSpace(rParam), "")
+						} else {
+							addRule(rule, "", "")
 						}
 					}
+				case "required", "email":
+					msg := parseOptionalMsg(a.Arg)
+					addRule(a.Name, "", msg)
+				case "min", "max":
+					param, msg := parseParamAndMsg(a.Arg)
+					if param == "" {
+						return nil, nil, fmt.Errorf("%s:%d: @%s requires a numeric parameter", file, lineNum, a.Name)
+					}
+					addRule(a.Name, param, msg)
 				case "normalize":
 					for _, rule := range strings.Split(a.Arg, ",") {
 						rule = strings.ToLower(strings.TrimSpace(rule))
@@ -407,6 +435,13 @@ func parseFields(file, content string, startLine int) ([]Field, []string, error)
 							return nil, nil, fmt.Errorf("%s:%d: invalid @normalize rule %q (expected trim, lower, or upper)", file, lineNum, rule)
 						}
 					}
+				}
+			}
+		}
+		if fieldMsg != "" {
+			for i := range f.ValidationRules {
+				if f.ValidationRules[i].Message == "" {
+					f.ValidationRules[i].Message = fieldMsg
 				}
 			}
 		}
@@ -434,20 +469,151 @@ func detectImports(typ string, set map[string]struct{}) {
 }
 
 func parseAnnotations(s string) []Annotation {
-	matches := annotRe.FindAllStringSubmatch(s, -1)
 	var out []Annotation
-	for _, m := range matches {
-		arg := strings.TrimSpace(m[2])
-		if len(arg) >= 2 && ((arg[0] == '"' && arg[len(arg)-1] == '"') || (arg[0] == '\'' && arg[len(arg)-1] == '\'')) {
-			if unq, err := strconv.Unquote(arg); err == nil {
-				arg = unq
-			} else {
-				arg = arg[1 : len(arg)-1]
+	i := 0
+	for i < len(s) {
+		if s[i] != '@' {
+			i++
+			continue
+		}
+		startName := i + 1
+		endName := startName
+		for endName < len(s) && (isIdentByte(s[endName]) && (endName > startName || !unicode.IsDigit(rune(s[endName])))) {
+			endName++
+		}
+		if endName == startName {
+			i++
+			continue
+		}
+		name := s[startName:endName]
+		arg := ""
+		nextIdx := endName
+		if nextIdx < len(s) && s[nextIdx] == '(' {
+			closeIdx := findMatchingParenOutsideQuotes(s, nextIdx)
+			if closeIdx > nextIdx {
+				rawArg := strings.TrimSpace(s[nextIdx+1 : closeIdx])
+				arg = unquoteIfSingleString(rawArg)
+				nextIdx = closeIdx + 1
 			}
 		}
-		out = append(out, Annotation{Name: m[1], Arg: arg})
+		out = append(out, Annotation{Name: name, Arg: arg})
+		i = nextIdx
 	}
 	return out
+}
+
+func isIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func findMatchingParenOutsideQuotes(s string, openIdx int) int {
+	depth := 1
+	var quote byte
+	for i := openIdx + 1; i < len(s); i++ {
+		ch := s[i]
+		if quote != 0 {
+			if ch == '\\' {
+				i++
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '"' || ch == '\'' {
+			quote = ch
+			continue
+		}
+		if ch == '(' {
+			depth++
+		} else if ch == ')' {
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func unquoteIfSingleString(arg string) string {
+	if len(arg) < 2 {
+		return arg
+	}
+	q := arg[0]
+	if q != '"' && q != '\'' {
+		return arg
+	}
+	// Only unquote if the opening quote extends cleanly to the final byte.
+	for i := 1; i < len(arg); i++ {
+		if arg[i] == '\\' {
+			i++
+			continue
+		}
+		if arg[i] == q {
+			if i != len(arg)-1 {
+				return arg
+			}
+			if unq, err := strconv.Unquote(arg); err == nil {
+				return unq
+			}
+			return arg[1 : len(arg)-1]
+		}
+	}
+	return arg
+}
+
+func parseOptionalMsg(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "msg=") {
+		s = strings.TrimSpace(strings.TrimPrefix(s, "msg="))
+		return unquoteIfSingleString(s)
+	}
+	return unquoteIfSingleString(s)
+}
+
+func parseParamAndMsg(raw string) (string, string) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", ""
+	}
+	comma := findCommaOutsideQuotes(s)
+	if comma < 0 {
+		return strings.Trim(s, `"'`), ""
+	}
+	param := strings.Trim(strings.TrimSpace(s[:comma]), `"'`)
+	rest := strings.TrimSpace(s[comma+1:])
+	msg := parseOptionalMsg(rest)
+	return param, msg
+}
+
+func findCommaOutsideQuotes(s string) int {
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if quote != 0 {
+			if ch == '\\' {
+				i++
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '"' || ch == '\'' {
+			quote = ch
+			continue
+		}
+		if ch == ',' {
+			return i
+		}
+	}
+	return -1
 }
 
 func findAtOutsideQuotes(s string) int {

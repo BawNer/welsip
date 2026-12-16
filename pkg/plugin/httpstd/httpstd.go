@@ -223,16 +223,16 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 					maxMem = parsed
 				}
 			}
-			b.WriteString(fmt.Sprintf("\t\tif err := welsiprt.ParseMultipartForm(r, %d); err != nil {\n", maxMem))
+			b.WriteString(fmt.Sprintf("\t\tif err := welsiprt.ParseMultipartFormWithLimit(w, r, %d, cfg.MaxBodyBytes); err != nil {\n", maxMem))
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
 		} else if hasJSONBodyFields && f.Route.Method != "GET" && f.Route.Method != "DELETE" && f.Route.Method != "HEAD" {
-			decodeFn := "welsiprt.DecodeJSON"
+			decodeFn := "welsiprt.DecodeJSONWithLimit"
 			if f.Route.Method == "PATCH" || f.Route.AllowEmptyBody {
-				decodeFn = "welsiprt.DecodeJSONOptional"
+				decodeFn = "welsiprt.DecodeJSONOptionalWithLimit"
 			}
-			b.WriteString(fmt.Sprintf("\t\tif err := %s(r, &in); err != nil {\n", decodeFn))
+			b.WriteString(fmt.Sprintf("\t\tif err := %s(w, r, &in, cfg.MaxBodyBytes); err != nil {\n", decodeFn))
 			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")

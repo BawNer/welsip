@@ -51,17 +51,25 @@ type Entity struct {
 	File    string
 }
 
+// ValidationRule holds a parsed contract validation rule and optional custom error message.
+type ValidationRule struct {
+	Rule    string // "required", "min", "max", "email"
+	Param   string // e.g. "2" for min=2
+	Message string // custom localized error message, if specified
+}
+
 // Field represents a struct field inside <entity> or <contract>.
 type Field struct {
-	Name        string
-	Type        string
-	JSONName    string   // logical API/validation/OpenAPI field name
-	JSONTag     string   // Go struct json tag (e.g. "-" for @from fields)
-	Validate    []string // e.g. ["required", "min=1"]
-	Normalize   []string // e.g. ["trim", "lower"]
-	From        string   // e.g. "path.id", "query.status", "header.x-req-id"
-	Annotations []Annotation
-	Line        int
+	Name            string
+	Type            string
+	JSONName        string           // logical API/validation/OpenAPI field name
+	JSONTag         string           // Go struct json tag (e.g. "-" for @from fields)
+	Validate        []string         // canonical rules, e.g. ["required", "min=1"]
+	ValidationRules []ValidationRule // structured validation rules with optional custom messages
+	Normalize       []string         // e.g. ["trim", "lower"]
+	From            string           // e.g. "path.id", "query.status", "header.x-req-id"
+	Annotations     []Annotation
+	Line            int
 }
 
 // EffectiveJSONTag returns the json struct tag value for Go codegen.

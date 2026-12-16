@@ -23,7 +23,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 		_meta := welsiprt.NewResponseMeta()
 		r = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))
 		var in ports.OrdersCreateInput
-		if err := welsiprt.DecodeJSON(r, &in); err != nil {
+		if err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {
 			errWriter(w, r, err)
 			return
 		}
@@ -52,7 +52,7 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 			ports.OrdersGetInput
 			ID string `json:"id"`
 		}
-		if err := welsiprt.DecodeJSON(r, &_rpcIn); err != nil {
+		if err := welsiprt.DecodeJSONWithLimit(w, r, &_rpcIn, cfg.MaxBodyBytes); err != nil {
 			errWriter(w, r, err)
 			return
 		}
