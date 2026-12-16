@@ -1,0 +1,70 @@
+# gwan Architecture
+
+## Compiler Pipeline (`gwanc`)
+
+```text
+[.gwan files: domain/*.gwan, features/**/*.gwan]
+        │
+        ▼
+1. SFC Parser (pkg/sfc)
+   Splits each .gwan file into tagged blocks with exact 1-based line numbers.
+        │
+        ▼
+2. IR & DSL Parsers (pkg/ir)
+   Parses <entity>, <errors>, <route>, <contract>, <store> into typed Project IR.
+        │
+        ▼
+3. Architecture Checker (pkg/compiler/archcheck.go)
+   Enforces Clean Architecture boundaries before emitting code:
+   - <domain> cannot import net/http, database/sql, adapters/*, ports/*, usecase/*
+   - <usecase> cannot import net/http, database/sql, adapters/*
+        │
+        ▼
+4. Sugar Transpiler (pkg/sugar)
+   Desugars Go+ constructs into idiomatic Go:
+   - inject[T]() -> UseCase struct fields + constructor injection
+   - @tx / @trace / @retry -> compile-time wrappers around execute()
+   - async / await / await.all -> gwanrt.AsyncN / gwanrt.GroupN (errgroup-like)
+   - ?, =>, .filter/.reduce/.map, ?? -> zero-overhead Go loops & error propagation
+        │
+        ▼
+5. Plugin Pipeline (pkg/plugin)
+   Built-in plugins consume IR & custom SFC blocks:
+   - memstore: generates port interfaces + thread-safe in-memory repositories
+   - httpstd: generates net/http (Go 1.22+ ServeMux) handlers, validation, error mapping
+   - openapi: generates docs/openapi.yaml (OpenAPI 3.1.0)
+        │
+        ▼
+6. Incremental Writer (pkg/compiler/writer.go)
+   Formats with go/format, emits //line directives, hashes content with SHA-256,
+   and skips rewriting unchanged files to keep GOCACHE warm.
+```
+
+## Generated Clean Architecture Layout
+
+All Go code is generated under `internal/gen/` (avoiding leading-dot package paths forbidden by Go):
+
+```text
+<project>/
+├── gwan.json
+├── domain/*.gwan
+├── features/**/*.gwan
+├── docs/openapi.yaml
+└── internal/gen/
+    ├── domain/         # Pure entities, DomainErrors, <domain> logic
+    ├── ports/          # Repository interfaces, UseCase interfaces, validated DTOs
+    ├── usecase/        # UseCase implementations with @tx / @trace / @retry wrappers
+    ├── adapters/       # Plugin-generated HTTP handlers and storage adapters
+    ├── di/             # Static DI wiring (wire_gen.go)
+    └── cmd/server/     # Executable HTTP server entrypoint
+```
+
+## Zero-Downtime `gwan dev` Hot Reload
+
+`gwan dev` runs an HTTP reverse proxy on the configured `addr` (e.g. `:8080`) and manages child server processes on ephemeral loopback ports:
+
+1. Debounced watcher monitors `domain/`, `features/`, and `gwan.json` (150ms).
+2. On change, `DevProxy.SetReloading()` buffers incoming HTTP requests (up to 5s).
+3. `gwanc` incrementally writes changed `.go` files and builds `.gwan/bin/server`.
+4. New binary starts on a free port and is polled at `/_gwan/health`.
+5. `DevProxy.SwapTarget()` atomically switches routing and releases buffered requests to the new process, then sends `SIGTERM` to the old process.

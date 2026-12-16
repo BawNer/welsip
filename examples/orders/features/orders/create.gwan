@@ -1,0 +1,55 @@
+<route method="POST" path="/api/v1/orders" status="201" />
+
+<store port="OrdersRepo" entity="domain.Order" key="ID" />
+
+<contract>
+  input {
+    UserID string             @validate("required")
+    Items  []domain.OrderItem @validate("min=1")
+    Status string
+  }
+
+  output {
+    OrderID string
+    Total   int64
+    Status  string
+  }
+</contract>
+
+<usecase>
+  orders := inject[ports.OrdersRepo]()
+
+  @tx
+  @trace("orders.create")
+  async func Execute(in Input) (Output, error) {
+    validItems := in.Items.filter(i => i.Qty > 0)
+
+    _, shipping := await.all(
+      checkUserQuota(ctx, in.UserID),
+      computeShipping(ctx, len(validItems)),
+    )?
+
+    order := domain.NewOrder(in.UserID, validItems)?
+    order.Total += shipping
+    order.Status = in.Status ?? "pending"
+
+    orders.Save(ctx, order)?
+
+    return Output{
+      OrderID: order.ID,
+      Total:   order.Total,
+      Status:  order.Status,
+    }, nil
+  }
+
+  func checkUserQuota(ctx context.Context, userID string) (bool, error) {
+    return userID != "", nil
+  }
+
+  func computeShipping(ctx context.Context, itemCount int) (int64, error) {
+    if itemCount == 0 {
+      return 0, nil
+    }
+    return 100, nil
+  }
+</usecase>

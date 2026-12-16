@@ -1,0 +1,60 @@
+# `.gwan` SFC Syntax Reference (v0.1)
+
+A `.gwan` file is a Single-File Component divided into top-level XML-like blocks. Top-level `<!-- ... -->` and `// ...` comments are ignored.
+
+## Domain Blocks (`domain/*.gwan`)
+
+### `<entity name="Name">`
+Declares a domain struct. Standard library imports such as `time` are detected automatically.
+```go
+<entity name="Order">
+  ID        string
+  UserID    string
+  Items     []OrderItem
+  Total     int64
+  Status    string
+  CreatedAt time.Time
+</entity>
+```
+
+### `<errors>`
+Declares typed `gwanrt.DomainError` variables with HTTP status mapping:
+```go
+<errors>
+  ErrEmptyItems    = "order must contain at least one item" @http(400)
+  ErrOrderNotFound = "order not found"                       @http(404)
+</errors>
+```
+
+### `<domain>`
+Pure Go+ domain functions. Cannot import transport or database packages.
+
+## Feature Blocks (`features/**/*.gwan`)
+
+### `<route method="POST" path="/api/v1/orders" status="201" />`
+Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, and optional default success status code (defaults to `200`).
+
+### `<contract>`
+Declares `input { ... }` and `output { ... }` DTO structs with compile-time annotations:
+- `@validate("required")`, `@validate("min=1")` — zero-reflection validation generated into `Input.Validate() error`
+- `@from("path.id")`, `@from("query.status")`, `@from("header.x-request-id")` — parameter binding
+- `@json("custom_name")` — explicit JSON field tag (defaults to `snake_case`)
+
+### `<store port="OrdersRepo" entity="domain.Order" key="ID" />`
+Self-closing block handled by the `memstore` plugin. Generates `ports.<Port>` and a thread-safe in-memory implementation.
+
+### `<usecase>`
+Contains DI macros, decorators, and the feature execution function:
+- **DI Macro**: `orders := inject[ports.OrdersRepo]()`
+- **Decorators**: `@tx`, `@trace("span.name")`, `@retry(3)` placed immediately before `func Execute` / `async func Execute`
+- **Async / Await**:
+  - `async func Execute(in ports.CreateOrderInput) (ports.CreateOrderOutput, error)`
+  - `fut := async fn(arg1, arg2)` and `res := await fut?`
+  - `a, b := await.all(fn1(ctx, x), fn2(ctx, y))?`
+- **Error propagation**: `val := expr?` or `stmt()?`
+- **Arrow functions**:
+  - `items.filter(i => i.Qty > 0)`
+  - `items.reduce(int64(0), (acc, i) => acc + i.Price*int64(i.Qty))`
+  - `items.map[string](i => i.SKU)`
+  - `(a int, b int) int => a + b`
+- **Nullish coalescing**: `val := a ?? fallback`

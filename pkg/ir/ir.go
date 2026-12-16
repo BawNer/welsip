@@ -1,0 +1,120 @@
+package ir
+
+import "gwan/pkg/sfc"
+
+// Project holds the complete parsed and analyzed intermediate representation of a gwan app.
+type Project struct {
+	RootDir    string
+	ModulePath string
+	OutDir     string
+	Addr       string
+	Plugins    []string
+	Domain     []DomainFile
+	Features   []Feature
+}
+
+// DomainFile represents a parsed domain/*.gwan file.
+type DomainFile struct {
+	FilePath  string
+	RelPath   string
+	Entities  []Entity
+	Errors    []DomainError
+	CodeBlock *CodeSection
+}
+
+// Entity represents an <entity name="..."> declaration.
+type Entity struct {
+	Name    string
+	Fields  []Field
+	Imports []string
+	Line    int
+	File    string
+}
+
+// Field represents a struct field inside <entity> or <contract>.
+type Field struct {
+	Name        string
+	Type        string
+	JSONName    string
+	Validate    []string // e.g. ["required", "min=1"]
+	From        string   // e.g. "path.id", "query.status", "header.x-req-id"
+	Annotations []Annotation
+	Line        int
+}
+
+// Annotation represents an @name("arg") tag on a field or error.
+type Annotation struct {
+	Name string
+	Arg  string
+}
+
+// DomainError represents an error entry inside <errors>.
+type DomainError struct {
+	Name       string
+	Message    string
+	HTTPStatus int
+	Line       int
+}
+
+// CodeSection holds a Go+ code block (<domain> or <usecase>) with its coordinates.
+type CodeSection struct {
+	Raw       string
+	StartLine int
+	FilePath  string
+	RelPath   string
+}
+
+// Feature represents a parsed features/**/*.gwan SFC.
+type Feature struct {
+	Name         string // e.g. "CreateOrder" or "OrdersCreate"
+	PackageAlias string
+	FilePath     string
+	RelPath      string
+	Route        *Route
+	Contract     *Contract
+	Stores       []StoreDef
+	UseCase      *CodeSection
+	ExtraBlocks  []sfc.Block
+	Injects      []InjectedDep
+	Decorators   []Decorator
+	DesugaredUC  string
+	UsesRuntime  bool
+	UsesFmt      bool
+}
+
+// Route represents <route method="..." path="..." status="..." />.
+type Route struct {
+	Method string
+	Path   string
+	Status int
+	Line   int
+}
+
+// Contract represents <contract> with input and output DTO fields.
+type Contract struct {
+	Input   []Field
+	Output  []Field
+	Imports []string
+}
+
+// StoreDef represents <store port="..." entity="..." key="..." />.
+type StoreDef struct {
+	Port   string
+	Entity string
+	Key    string
+	Line   int
+}
+
+// InjectedDep represents a compile-time `name := inject[Type]()` dependency.
+type InjectedDep struct {
+	VarName string
+	Type    string
+	Line    int
+}
+
+// Decorator represents a compile-time AOP annotation such as @tx, @trace("..."), @retry(3).
+type Decorator struct {
+	Name string
+	Arg  string
+	Line int
+}

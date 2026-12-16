@@ -1,0 +1,377 @@
+package ir
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"gwan/pkg/sfc"
+)
+
+var (
+	annotRe   = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_]*)(?:\(([^)]*)\))?`)
+	errLineRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"((?:\\.|[^"\\])*)"(.*)$`)
+)
+
+// ParseEntity parses an <entity name="..."> block into an Entity.
+func ParseEntity(file string, blk sfc.Block) (Entity, error) {
+	name := strings.TrimSpace(blk.Attrs["name"])
+	if name == "" {
+		return Entity{}, fmt.Errorf("%s:%d: <entity> requires a non-empty name attribute", file, blk.TagLine)
+	}
+	fields, imports, err := parseFields(file, blk.Content, blk.StartLine)
+	if err != nil {
+		return Entity{}, err
+	}
+	return Entity{
+		Name:    name,
+		Fields:  fields,
+		Imports: imports,
+		Line:    blk.TagLine,
+		File:    file,
+	}, nil
+}
+
+// ParseErrors parses an <errors> block into []DomainError.
+func ParseErrors(file string, blk sfc.Block) ([]DomainError, error) {
+	var out []DomainError
+	lines := strings.Split(blk.Content, "\n")
+	for idx, raw := range lines {
+		lineNum := blk.StartLine + idx
+		line := stripLineComment(raw)
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		m := errLineRe.FindStringSubmatch(line)
+		if m == nil {
+			return nil, fmt.Errorf("%s:%d: invalid error declaration %q (expected Name = \"message\" @http(400))", file, lineNum, line)
+		}
+		name := m[1]
+		msg, err := strconv.Unquote(`"` + m[2] + `"`)
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: invalid error message string: %w", file, lineNum, err)
+		}
+		httpStatus := 400
+		rest := strings.TrimSpace(m[3])
+		if rest != "" {
+			annots := parseAnnotations(rest)
+			for _, a := range annots {
+				if a.Name == "http" {
+					code, convErr := strconv.Atoi(strings.TrimSpace(a.Arg))
+					if convErr != nil || code < 100 || code > 599 {
+						return nil, fmt.Errorf("%s:%d: invalid @http(%s) status code", file, lineNum, a.Arg)
+					}
+					httpStatus = code
+				}
+			}
+		}
+		out = append(out, DomainError{
+			Name:       name,
+			Message:    msg,
+			HTTPStatus: httpStatus,
+			Line:       lineNum,
+		})
+	}
+	return out, nil
+}
+
+// ParseContract parses a <contract> block containing input { ... } and/or output { ... }.
+func ParseContract(file string, blk sfc.Block) (*Contract, error) {
+	c := &Contract{}
+	lines := strings.Split(blk.Content, "\n")
+
+	var mode string // "", "input", "output"
+	var buf []string
+	var sectionStart int
+	importSet := map[string]struct{}{}
+
+	flushSection := func() error {
+		if mode == "" {
+			return nil
+		}
+		fields, imps, err := parseFields(file, strings.Join(buf, "\n"), sectionStart)
+		if err != nil {
+			return err
+		}
+		for _, imp := range imps {
+			importSet[imp] = struct{}{}
+		}
+		if mode == "input" {
+			c.Input = append(c.Input, fields...)
+		} else if mode == "output" {
+			c.Output = append(c.Output, fields...)
+		}
+		mode = ""
+		buf = nil
+		return nil
+	}
+
+	for idx, raw := range lines {
+		lineNum := blk.StartLine + idx
+		line := strings.TrimSpace(stripLineComment(raw))
+		if line == "" {
+			if mode != "" {
+				buf = append(buf, "")
+			}
+			continue
+		}
+		if mode == "" {
+			switch {
+			case line == "input {" || strings.HasPrefix(line, "input{"):
+				mode = "input"
+				sectionStart = lineNum + 1
+			case line == "output {" || strings.HasPrefix(line, "output{"):
+				mode = "output"
+				sectionStart = lineNum + 1
+			default:
+				return nil, fmt.Errorf("%s:%d: unexpected token %q in <contract> (expected 'input {' or 'output {')", file, lineNum, line)
+			}
+			continue
+		}
+		if line == "}" {
+			if err := flushSection(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		buf = append(buf, raw)
+	}
+
+	if mode != "" {
+		return nil, fmt.Errorf("%s:%d: unclosed %s block in <contract>", file, sectionStart-1, mode)
+	}
+	for imp := range importSet {
+		c.Imports = append(c.Imports, imp)
+	}
+	return c, nil
+}
+
+// ParseRoute parses a <route method="..." path="..." status="..." /> block.
+func ParseRoute(file string, blk sfc.Block) (*Route, error) {
+	method := strings.ToUpper(strings.TrimSpace(blk.Attrs["method"]))
+	path := strings.TrimSpace(blk.Attrs["path"])
+	if method == "" {
+		return nil, fmt.Errorf("%s:%d: <route> requires method attribute", file, blk.TagLine)
+	}
+	if path == "" || !strings.HasPrefix(path, "/") {
+		return nil, fmt.Errorf("%s:%d: <route> requires path attribute starting with '/'", file, blk.TagLine)
+	}
+	status := 200
+	if rawStatus := strings.TrimSpace(blk.Attrs["status"]); rawStatus != "" {
+		code, err := strconv.Atoi(rawStatus)
+		if err != nil || code < 100 || code > 599 {
+			return nil, fmt.Errorf("%s:%d: invalid route status %q", file, blk.TagLine, rawStatus)
+		}
+		status = code
+	}
+	return &Route{
+		Method: method,
+		Path:   path,
+		Status: status,
+		Line:   blk.TagLine,
+	}, nil
+}
+
+// ParseStore parses a <store port="..." entity="..." key="..." /> block.
+func ParseStore(file string, blk sfc.Block) (StoreDef, error) {
+	port := strings.TrimSpace(blk.Attrs["port"])
+	entity := strings.TrimSpace(blk.Attrs["entity"])
+	key := strings.TrimSpace(blk.Attrs["key"])
+	if port == "" {
+		return StoreDef{}, fmt.Errorf("%s:%d: <store> requires port attribute", file, blk.TagLine)
+	}
+	if entity == "" {
+		return StoreDef{}, fmt.Errorf("%s:%d: <store> requires entity attribute", file, blk.TagLine)
+	}
+	if key == "" {
+		key = "ID"
+	}
+	return StoreDef{
+		Port:   port,
+		Entity: entity,
+		Key:    key,
+		Line:   blk.TagLine,
+	}, nil
+}
+
+func parseFields(file, content string, startLine int) ([]Field, []string, error) {
+	var fields []Field
+	importSet := map[string]struct{}{}
+	lines := strings.Split(content, "\n")
+
+	for idx, raw := range lines {
+		lineNum := startLine + idx
+		line := strings.TrimSpace(stripLineComment(raw))
+		if line == "" {
+			continue
+		}
+
+		// Split annotations starting at first '@' outside quotes
+		annIdx := findAtOutsideQuotes(line)
+		declPart := line
+		annotPart := ""
+		if annIdx >= 0 {
+			declPart = strings.TrimSpace(line[:annIdx])
+			annotPart = strings.TrimSpace(line[annIdx:])
+		}
+
+		parts := strings.Fields(declPart)
+		if len(parts) < 2 {
+			return nil, nil, fmt.Errorf("%s:%d: invalid field declaration %q (expected 'Name Type')", file, lineNum, line)
+		}
+		name := parts[0]
+		typ := strings.Join(parts[1:], " ")
+
+		detectImports(typ, importSet)
+
+		f := Field{
+			Name:     name,
+			Type:     typ,
+			JSONName: ToSnakeCase(name),
+			Line:     lineNum,
+		}
+
+		if annotPart != "" {
+			f.Annotations = parseAnnotations(annotPart)
+			for _, a := range f.Annotations {
+				switch a.Name {
+				case "json":
+					if a.Arg != "" {
+						f.JSONName = a.Arg
+					}
+				case "from":
+					f.From = a.Arg
+				case "validate":
+					for _, rule := range strings.Split(a.Arg, ",") {
+						rule = strings.TrimSpace(rule)
+						if rule != "" {
+							f.Validate = append(f.Validate, rule)
+						}
+					}
+				}
+			}
+		}
+
+		fields = append(fields, f)
+	}
+
+	var imports []string
+	for imp := range importSet {
+		imports = append(imports, imp)
+	}
+	return fields, imports, nil
+}
+
+func detectImports(typ string, set map[string]struct{}) {
+	if strings.Contains(typ, "time.") {
+		set["time"] = struct{}{}
+	}
+}
+
+func parseAnnotations(s string) []Annotation {
+	matches := annotRe.FindAllStringSubmatch(s, -1)
+	var out []Annotation
+	for _, m := range matches {
+		arg := strings.TrimSpace(m[2])
+		if len(arg) >= 2 && ((arg[0] == '"' && arg[len(arg)-1] == '"') || (arg[0] == '\'' && arg[len(arg)-1] == '\'')) {
+			if unq, err := strconv.Unquote(arg); err == nil {
+				arg = unq
+			} else {
+				arg = arg[1 : len(arg)-1]
+			}
+		}
+		out = append(out, Annotation{Name: m[1], Arg: arg})
+	}
+	return out
+}
+
+func findAtOutsideQuotes(s string) int {
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if quote != 0 {
+			if ch == '\\' {
+				i++
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '"' || ch == '\'' {
+			quote = ch
+			continue
+		}
+		if ch == '@' {
+			return i
+		}
+	}
+	return -1
+}
+
+func stripLineComment(line string) string {
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if quote != 0 {
+			if ch == '\\' {
+				i++
+				continue
+			}
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '"' || ch == '\'' || ch == '`' {
+			quote = ch
+			continue
+		}
+		if ch == '/' && i+1 < len(line) && line[i+1] == '/' {
+			return line[:i]
+		}
+	}
+	return line
+}
+
+// ToSnakeCase converts CamelCase/PascalCase identifiers like "UserID" or "OrderItem" to snake_case.
+func ToSnakeCase(s string) string {
+	runes := []rune(s)
+	var b strings.Builder
+	for i, r := range runes {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				prev := runes[i-1]
+				nextLower := i+1 < len(runes) && unicode.IsLower(runes[i+1])
+				if unicode.IsLower(prev) || unicode.IsDigit(prev) || (unicode.IsUpper(prev) && nextLower) {
+					b.WriteByte('_')
+				}
+			}
+			b.WriteRune(unicode.ToLower(r))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// ToPascalCase converts snake_case / kebab-case paths into PascalCase names.
+func ToPascalCase(s string) string {
+	parts := strings.FieldsFunc(s, func(r rune) bool {
+		return r == '_' || r == '-' || r == '/' || r == '.'
+	})
+	var b strings.Builder
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		runes := []rune(p)
+		runes[0] = unicode.ToUpper(runes[0])
+		b.WriteString(string(runes))
+	}
+	return b.String()
+}

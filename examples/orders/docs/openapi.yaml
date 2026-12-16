@@ -1,0 +1,117 @@
+openapi: 3.1.0
+info:
+  title: orders API
+  version: 0.1.0
+paths:
+  /api/v1/orders:
+    post:
+      operationId: OrdersCreate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrdersCreateInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdersCreateOutput'
+    get:
+      operationId: OrdersList
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdersListOutput'
+  /api/v1/orders/{id}:
+    get:
+      operationId: OrdersGet
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdersGetOutput'
+components:
+  schemas:
+    OrderItem:
+      type: object
+      properties:
+        sku:
+          type: string
+        qty:
+          type: integer
+        price:
+          type: integer
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        total:
+          type: integer
+        status:
+          type: string
+        created_at:
+          type: string
+    OrdersCreateInput:
+      type: object
+      properties:
+        user_id:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        status:
+          type: string
+      required:
+        - user_id
+        - items
+    OrdersCreateOutput:
+      type: object
+      properties:
+        order_id:
+          type: string
+        total:
+          type: integer
+        status:
+          type: string
+    OrdersGetOutput:
+      type: object
+      properties:
+        order:
+          $ref: '#/components/schemas/Order'
+    OrdersListOutput:
+      type: object
+      properties:
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/*domain.Order'
+        count:
+          type: integer

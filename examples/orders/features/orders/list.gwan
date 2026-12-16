@@ -1,0 +1,29 @@
+<route method="GET" path="/api/v1/orders" status="200" />
+
+<contract>
+  input {
+    Status string @from("query.status")
+  }
+
+  output {
+    Orders []*domain.Order
+    Count  int
+  }
+</contract>
+
+<usecase>
+  orders := inject[ports.OrdersRepo]()
+
+  @trace("orders.list")
+  async func Execute(in Input) (Output, error) {
+    all := orders.List(ctx)?
+    result := all
+    if in.Status != "" {
+      result = all.filter(o => o.Status == in.Status)
+    }
+    return Output{
+      Orders: result,
+      Count:  len(result),
+    }, nil
+  }
+</usecase>

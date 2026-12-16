@@ -1,0 +1,43 @@
+<entity name="OrderItem">
+  SKU   string
+  Qty   int
+  Price int64
+</entity>
+
+<entity name="Order">
+  ID        string
+  UserID    string
+  Items     []OrderItem
+  Total     int64
+  Status    string
+  CreatedAt time.Time
+</entity>
+
+<errors>
+  ErrEmptyItems    = "order must contain at least one item" @http(400)
+  ErrOrderNotFound = "order not found"                       @http(404)
+</errors>
+
+<domain>
+  import "sync/atomic"
+
+  var orderSeq atomic.Int64
+
+  func NewOrder(userID string, items []OrderItem) (*Order, error) {
+    if len(items) == 0 {
+      return nil, ErrEmptyItems
+    }
+
+    total := items.reduce(int64(0), (acc, item) => acc + item.Price*int64(item.Qty))
+    seq := orderSeq.Add(1)
+
+    return &Order{
+      ID:        fmt.Sprintf("ord-%d-%d", time.Now().UnixNano(), seq),
+      UserID:    userID,
+      Items:     items,
+      Total:     total,
+      Status:    "pending",
+      CreatedAt: time.Now().UTC(),
+    }, nil
+  }
+</domain>

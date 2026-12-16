@@ -1,0 +1,24 @@
+<route method="GET" path="/api/v1/orders/{id}" status="200" />
+
+<contract>
+  input {
+    ID string @from("path.id") @validate("required")
+  }
+
+  output {
+    Order *domain.Order
+  }
+</contract>
+
+<usecase>
+  orders := inject[ports.OrdersRepo]()
+
+  @trace("orders.get")
+  async func Execute(in Input) (Output, error) {
+    order := orders.GetByID(ctx, in.ID)?
+    if order == nil {
+      return Output{}, domain.ErrOrderNotFound
+    }
+    return Output{Order: order}, nil
+  }
+</usecase>
