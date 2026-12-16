@@ -17,16 +17,61 @@ import (
 	uc_orders_on_created "orders/internal/gen/usecase/orders_on_created"
 )
 
+type extraRoute struct {
+	pattern string
+	handler http.Handler
+}
+
+type appOptions struct {
+	middlewares   []func(http.Handler) http.Handler
+	extraRoutes   []extraRoute
+	shutdownHooks []func(context.Context) error
+}
+
+// AppOption customizes BuildApp with escape-hatch middleware, routes, or shutdown hooks.
+type AppOption func(*appOptions)
+
+func WithMiddleware(mw func(http.Handler) http.Handler) AppOption {
+	return func(o *appOptions) {
+		if mw != nil {
+			o.middlewares = append(o.middlewares, mw)
+		}
+	}
+}
+
+func WithRoute(pattern string, h http.Handler) AppOption {
+	return func(o *appOptions) {
+		if pattern != "" && h != nil {
+			o.extraRoutes = append(o.extraRoutes, extraRoute{pattern: pattern, handler: h})
+		}
+	}
+}
+
+func WithShutdownHook(fn func(context.Context) error) AppOption {
+	return func(o *appOptions) {
+		if fn != nil {
+			o.shutdownHooks = append(o.shutdownHooks, fn)
+		}
+	}
+}
+
 type App struct {
 	Handler      http.Handler
 	StartWorkers func(context.Context)
+	Close        func(context.Context) error
 }
 
 func BuildHandler() http.Handler {
 	return BuildApp().Handler
 }
 
-func BuildApp() *App {
+func BuildApp(opts ...AppOption) *App {
+	cfg := &appOptions{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(cfg)
+		}
+	}
 	var txManager gwanrt.TxManager = gwanrt.NoopTxManager{}
 	var cacheStore gwanrt.CacheStore = gwanrt.NewMemoryCache()
 	var eventBus gwanrt.EventBus = gwanrt.NewMemoryEventBus()
@@ -51,10 +96,35 @@ func BuildApp() *App {
 	rootMux := http.NewServeMux()
 	rootMux.Handle("/", httpstd.NewMux(ordersCreateUC, ordersGetUC, ordersListUC))
 	rootMux.Handle("/rpc/", rpcadapter.NewMux(ordersCreateUC, ordersGetUC))
-	rootHandler := rootMux
+	var baseHandler http.Handler = rootMux
+	if len(cfg.extraRoutes) > 0 {
+		extMux := http.NewServeMux()
+		extMux.Handle("/", baseHandler)
+		for _, er := range cfg.extraRoutes {
+			extMux.Handle(er.pattern, er.handler)
+		}
+		baseHandler = extMux
+	}
+	mws := []func(http.Handler) http.Handler{
+		gwanrt.RequestIDMiddleware,
+		gwanrt.RecoveryMiddleware,
+		gwanrt.AccessLogMiddleware,
+	}
+	mws = append(mws, cfg.middlewares...)
+	finalHandler := gwanrt.Chain(baseHandler, mws...)
+
 	return &App{
-		Handler: rootHandler,
+		Handler: finalHandler,
 		StartWorkers: func(ctx context.Context) {
+		},
+		Close: func(ctx context.Context) error {
+			var firstErr error
+			for i := len(cfg.shutdownHooks) - 1; i >= 0; i-- {
+				if err := cfg.shutdownHooks[i](ctx); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+			return firstErr
 		},
 	}
 }

@@ -4,14 +4,31 @@ import "github.com/BawNer/gwan/pkg/sfc"
 
 // Project holds the complete parsed and analyzed intermediate representation of a gwan app.
 type Project struct {
-	RootDir    string
-	ModulePath string
-	OutDir     string
-	Addr       string
-	Edition    string
-	Plugins    []string
-	Domain     []DomainFile
-	Features   []Feature
+	RootDir           string
+	ModulePath        string
+	OutDir            string
+	Addr              string
+	Edition           string
+	Plugins           []string
+	CustomProviders   []CustomProvider
+	CustomMiddlewares []CustomMiddleware
+	Domain            []DomainFile
+	Features          []Feature
+}
+
+// CustomProvider configures an escape-hatch Go dependency in gwan.json.
+type CustomProvider struct {
+	Port   string `json:"port"`
+	Import string `json:"import"`
+	Alias  string `json:"alias,omitempty"`
+	Expr   string `json:"expr"`
+}
+
+// CustomMiddleware configures an escape-hatch HTTP middleware in gwan.json.
+type CustomMiddleware struct {
+	Import string `json:"import"`
+	Alias  string `json:"alias,omitempty"`
+	Expr   string `json:"expr"`
 }
 
 // DomainFile represents a parsed domain/*.gwan file.

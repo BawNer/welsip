@@ -218,6 +218,16 @@ func NewSQLTxManager(db *sql.DB) *SQLTxManager {
 	return &SQLTxManager{db: db}
 }
 
+// RegisterHealthCheck registers db.PingContext on gwanrt.DefaultHealth for /_gwan/ready.
+func RegisterHealthCheck(name string, db *sql.DB) {
+	if db == nil {
+		return
+	}
+	gwanrt.DefaultHealth.Register(name, func(ctx context.Context) error {
+		return db.PingContext(ctx)
+	})
+}
+
 func (m *SQLTxManager) WithinTx(ctx context.Context, fn func(context.Context) error) error {
 	if m.db == nil {
 		return errors.New("sqlstore: nil *sql.DB")

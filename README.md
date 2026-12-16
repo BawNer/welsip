@@ -49,6 +49,13 @@ gwan version                           # Print version
 - **Editions & Sugar Toggles (`gwan.json`)**: `"edition": "2026"` (default) or `"pure-go"`, plus granular `"sugar"` toggles (`tryOp`, `async`, `arrow`, `nullish`, `implicitCtx`, `mapper`) protect existing codebases if future Go releases introduce overlapping syntax.
 - **Multi-version CI**: tested across Go 1.24 and latest stable Go in GitHub Actions.
 
+## Documentation
+
+- [Architecture & Compiler Pipeline](docs/ARCHITECTURE.md)
+- [`.gwan` SFC Syntax Reference](docs/SYNTAX.md)
+- [Production Guide (Escape Hatches, Probes, Metrics, Migrations)](docs/PRODUCTION.md)
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
 ## Quickstart (`examples/orders`)
 
 ```bash

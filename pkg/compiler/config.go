@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/BawNer/gwan/pkg/ir"
 	"github.com/BawNer/gwan/pkg/sugar"
 )
 
@@ -22,12 +23,14 @@ type SugarConfig struct {
 
 // Config represents gwan.json at the root of a gwan project.
 type Config struct {
-	Module  string      `json:"module"`
-	OutDir  string      `json:"outDir"`
-	Addr    string      `json:"addr"`
-	Edition string      `json:"edition"`
-	Sugar   SugarConfig `json:"sugar"`
-	Plugins []string    `json:"plugins"`
+	Module      string                `json:"module"`
+	OutDir      string                `json:"outDir"`
+	Addr        string                `json:"addr"`
+	Edition     string                `json:"edition"`
+	Sugar       SugarConfig           `json:"sugar"`
+	Plugins     []string              `json:"plugins"`
+	Providers   []ir.CustomProvider   `json:"providers"`
+	Middlewares []ir.CustomMiddleware `json:"middleware"`
 }
 
 // ResolveSugarOptions computes final sugar.Options from Config.Edition and Config.Sugar overrides.

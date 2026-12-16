@@ -382,3 +382,42 @@ func TestMigratorWithStubDriver(t *testing.T) {
 		t.Fatalf("unexpected Status: %+v err=%v", st, err)
 	}
 }
+
+func TestProductionMiddlewareChain(t *testing.T) {
+	panicHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if RequestIDFromCtx(r.Context()) == "" {
+			t.Fatal("expected request id in context")
+		}
+		panic("boom")
+	})
+
+	h := Chain(panicHandler, RequestIDMiddleware, RecoveryMiddleware, AccessLogMiddleware)
+
+	req := httptest.NewRequest(http.MethodGet, "/boom", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on panic, got %d", rec.Code)
+	}
+	rid := rec.Header().Get("X-Request-ID")
+	if len(rid) != 32 {
+		t.Fatalf("expected 32-char hex X-Request-ID, got %q", rid)
+	}
+	if !strings.Contains(rec.Body.String(), `"code":"INTERNAL_ERROR"`) || !strings.Contains(rec.Body.String(), rid) {
+		t.Fatalf("unexpected panic JSON response: %s", rec.Body.String())
+	}
+
+	// Verify incoming X-Request-ID preservation
+	okHandler := Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, map[string]string{"rid": RequestIDFromCtx(r.Context())})
+	}), RequestIDMiddleware, RecoveryMiddleware, AccessLogMiddleware)
+
+	req2 := httptest.NewRequest(http.MethodGet, "/ok", nil)
+	req2.Header.Set("X-Request-ID", "trace-123")
+	rec2 := httptest.NewRecorder()
+	okHandler.ServeHTTP(rec2, req2)
+	if rec2.Header().Get("X-Request-ID") != "trace-123" || !strings.Contains(rec2.Body.String(), "trace-123") {
+		t.Fatalf("expected preserved X-Request-ID 'trace-123', got header=%q body=%s", rec2.Header().Get("X-Request-ID"), rec2.Body.String())
+	}
+}

@@ -212,6 +212,62 @@ func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
 	}
 }
 
+func TestCustomProviderEscapeHatch(t *testing.T) {
+	repoRoot, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module escapeapp\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "pkg/custom/greeter.go"), `package custom
+
+type Greeter interface {
+	Greet(name string) string
+}
+
+type StaticGreeter struct{}
+
+func NewGreeter() Greeter { return StaticGreeter{} }
+func (StaticGreeter) Greet(name string) string { return "hi " + name }
+`)
+	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+  "module": "escapeapp",
+  "plugins": ["httpstd"],
+  "providers": [
+    {
+      "port": "custom.Greeter",
+      "import": "escapeapp/pkg/custom",
+      "expr": "custom.NewGreeter()"
+    }
+  ]
+}`)
+	writeTestFile(t, filepath.Join(tmp, "features/hello/get.gwan"), `
+<route method="GET" path="/hello" />
+<contract>
+  input {}
+  output {
+    Msg string
+  }
+</contract>
+<usecase>
+  greeter := inject[custom.Greeter]()
+  async func Execute(in Input) (Output, error) {
+    return Output{Msg: greeter.Greet("gwan")}, nil
+  }
+</usecase>
+`)
+
+	if _, err := Compile(tmp); err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+
+	buildCmd := exec.Command("go", "build", "-o", filepath.Join(tmp, "escape-srv"), "./internal/gen/cmd/server")
+	buildCmd.Dir = tmp
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build escapeapp failed: %v\n%s", err, string(out))
+	}
+}
+
 func TestArchCheckRejectsHTTPInDomain(t *testing.T) {
 	tmp := t.TempDir()
 	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"badapp"}`)

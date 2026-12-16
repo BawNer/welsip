@@ -12,6 +12,7 @@ type Server struct {
 	in       *bufio.Reader
 	out      io.Writer
 	outMu    sync.Mutex
+	rootDir  string
 	docs     map[string]string
 	virtuals map[string]*VirtualDoc
 	docsMu   sync.RWMutex
@@ -57,6 +58,9 @@ func (s *Server) handle(req RequestMessage) bool {
 			RootURI string `json:"rootUri"`
 		}
 		_ = json.Unmarshal(req.Params, &initParams)
+		if initParams.RootURI != "" {
+			s.rootDir = uriToPath(initParams.RootURI)
+		}
 		s.gopls = NewGoplsClient(initParams.RootURI)
 		s.reply(req.ID, map[string]any{
 			"capabilities": map[string]any{
@@ -64,11 +68,14 @@ func (s *Server) handle(req RequestMessage) bool {
 				"completionProvider": map[string]any{
 					"triggerCharacters": []string{"<", "@", "."},
 				},
-				"hoverProvider": true,
+				"hoverProvider":      true,
+				"definitionProvider": true,
+				"referencesProvider": true,
+				"renameProvider":     true,
 			},
 			"serverInfo": map[string]any{
 				"name":    "gwan-ls",
-				"version": "0.9.0",
+				"version": "1.0.0",
 			},
 		})
 	case "initialized":
@@ -155,6 +162,55 @@ func (s *Server) handle(req RequestMessage) bool {
 			}
 			s.reply(req.ID, hover)
 		}
+	case "textDocument/definition":
+		var p struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+			Position Position `json:"position"`
+		}
+		if json.Unmarshal(req.Params, &p) == nil {
+			s.docsMu.RLock()
+			text := s.docs[p.TextDocument.URI]
+			openCopy := copyDocs(s.docs)
+			s.docsMu.RUnlock()
+			sym := SymbolAtPosition(text, p.Position.Line, p.Position.Character)
+			idx := BuildWorkspaceIndex(s.rootDir, openCopy)
+			s.reply(req.ID, idx.FindDefinition(sym))
+		}
+	case "textDocument/references":
+		var p struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+			Position Position `json:"position"`
+		}
+		if json.Unmarshal(req.Params, &p) == nil {
+			s.docsMu.RLock()
+			text := s.docs[p.TextDocument.URI]
+			openCopy := copyDocs(s.docs)
+			s.docsMu.RUnlock()
+			sym := SymbolAtPosition(text, p.Position.Line, p.Position.Character)
+			idx := BuildWorkspaceIndex(s.rootDir, openCopy)
+			s.reply(req.ID, idx.FindReferences(sym))
+		}
+	case "textDocument/rename":
+		var p struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+			Position Position `json:"position"`
+			NewName  string   `json:"newName"`
+		}
+		if json.Unmarshal(req.Params, &p) == nil {
+			s.docsMu.RLock()
+			text := s.docs[p.TextDocument.URI]
+			openCopy := copyDocs(s.docs)
+			s.docsMu.RUnlock()
+			sym := SymbolAtPosition(text, p.Position.Line, p.Position.Character)
+			idx := BuildWorkspaceIndex(s.rootDir, openCopy)
+			s.reply(req.ID, idx.Rename(sym, p.NewName))
+		}
 	default:
 		if len(req.ID) > 0 {
 			s.reply(req.ID, nil)
@@ -209,4 +265,12 @@ func (s *Server) notify(method string, params any) {
 		Method:  method,
 		Params:  params,
 	})
+}
+
+func copyDocs(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }

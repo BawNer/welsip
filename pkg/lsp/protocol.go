@@ -78,6 +78,23 @@ type Hover struct {
 	Contents MarkupContent `json:"contents"`
 }
 
+// Location represents an LSP file+range target.
+type Location struct {
+	URI   string `json:"uri"`
+	Range Range  `json:"range"`
+}
+
+// TextEdit represents a single range replacement in a document.
+type TextEdit struct {
+	Range   Range  `json:"range"`
+	NewText string `json:"newText"`
+}
+
+// WorkspaceEdit represents multi-file edits returned by textDocument/rename.
+type WorkspaceEdit struct {
+	Changes map[string][]TextEdit `json:"changes"`
+}
+
 func readMessage(r *bufio.Reader) ([]byte, error) {
 	contentLen := -1
 	for {

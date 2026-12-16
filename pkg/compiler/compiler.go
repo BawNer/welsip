@@ -50,12 +50,14 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 	}
 
 	proj := &ir.Project{
-		RootDir:    projectDir,
-		ModulePath: cfg.Module,
-		OutDir:     cfg.OutDir,
-		Addr:       cfg.Addr,
-		Edition:    cfg.Edition,
-		Plugins:    cfg.Plugins,
+		RootDir:           projectDir,
+		ModulePath:        cfg.Module,
+		OutDir:            cfg.OutDir,
+		Addr:              cfg.Addr,
+		Edition:           cfg.Edition,
+		Plugins:           cfg.Plugins,
+		CustomProviders:   cfg.Providers,
+		CustomMiddlewares: cfg.Middlewares,
 	}
 
 	domainBlocks := map[string]string{}
@@ -269,6 +271,27 @@ func Compile(projectDir string) (*CompileResult, error) {
 		allFiles = append(allFiles, pOut.Files...)
 		allProviders = append(allProviders, pOut.DIProviders...)
 		allMounts = append(allMounts, pOut.ServerMounts...)
+	}
+
+	for idx, cp := range proj.CustomProviders {
+		varName := fmt.Sprintf("customProv%d", idx)
+		switch cp.Port {
+		case "gwanrt.TxManager":
+			varName = "txManager"
+		case "gwanrt.CacheStore":
+			varName = "cacheStore"
+		case "gwanrt.EventBus":
+			varName = "eventBus"
+		case "gwanrt.Authenticator":
+			varName = "authenticator"
+		}
+		allProviders = append(allProviders, plugin.DIProvider{
+			VarName:     varName,
+			PortType:    cp.Port,
+			ImportAlias: cp.Alias,
+			ImportPath:  cp.Import,
+			Expr:        cp.Expr,
+		})
 	}
 
 	coreFiles, err := generateCoreFiles(proj, domainBlocks, domainImports, ucImports, allProviders, allMounts)

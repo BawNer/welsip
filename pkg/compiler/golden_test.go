@@ -84,7 +84,7 @@ func TestGoldenCleanArchitectureAndEditionToggles(t *testing.T) {
 	if !strings.Contains(byPath["internal/gen/usecase/tasks_create/usecase.go"], "//line features/tasks/create.gwan:") {
 		t.Fatalf("expected //line directive in generated usecase")
 	}
-	if !strings.Contains(byPath["internal/gen/di/wire_gen.go"], "func BuildApp() *App") ||
+	if !strings.Contains(byPath["internal/gen/di/wire_gen.go"], "func BuildApp(opts ...AppOption) *App") ||
 		!strings.Contains(byPath["internal/gen/di/wire_gen.go"], `rootMux.Handle("/rpc/"`) {
 		t.Fatalf("expected multi-transport DI wiring in wire_gen.go:\n%s", byPath["internal/gen/di/wire_gen.go"])
 	}

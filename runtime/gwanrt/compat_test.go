@@ -52,5 +52,11 @@ func TestRuntimeAPICompatibilityContract(t *testing.T) {
 
 	var _ func(string) ([]Migration, error) = LoadMigrationsFromDir
 	_ = &Migrator{DB: (*sql.DB)(nil)}
+
+	var _ func(http.Handler) http.Handler = RequestIDMiddleware
+	var _ func(http.Handler) http.Handler = RecoveryMiddleware
+	var _ func(http.Handler) http.Handler = AccessLogMiddleware
+	var _ func(http.Handler, ...func(http.Handler) http.Handler) http.Handler = Chain
+	var _ func(context.Context) string = RequestIDFromCtx
 	_ = ctx
 }
