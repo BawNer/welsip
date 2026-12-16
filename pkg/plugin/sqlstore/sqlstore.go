@@ -113,6 +113,13 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 			Expr:        fmt.Sprintf("sqlstore.New%s(nil)", sp.Port),
 		})
 	}
+	out.DIProviders = append(out.DIProviders, plugin.DIProvider{
+		VarName:     "txManager",
+		PortType:    "welsiprt.TxManager",
+		ImportAlias: "sqlstore",
+		ImportPath:  adapterImport,
+		Expr:        "sqlstore.NewSQLTxManager(nil)",
+	})
 
 	return out, nil
 }
@@ -188,11 +195,20 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"sync/atomic"
 
 	"github.com/BawNer/welsip/runtime/welsiprt"
 )
 
 type txCtxKey struct{}
+
+type txState struct {
+	mgr   *SQLTxManager
+	tx    *sql.Tx
+	spSeq atomic.Int64
+	hooks *welsiprt.TxHookScope
+}
 
 // DBTX abstracts *sql.DB and *sql.Tx so repository methods work inside or outside transactions.
 type DBTX interface {
@@ -202,14 +218,19 @@ type DBTX interface {
 }
 
 // ConnFromCtx returns the active *sql.Tx if running inside SQLTxManager.WithinTx, otherwise db.
+// Returns untyped nil when no transaction is active and db is nil (preventing typed-nil DBTX panics).
 func ConnFromCtx(ctx context.Context, db *sql.DB) DBTX {
-	if tx, ok := ctx.Value(txCtxKey{}).(*sql.Tx); ok && tx != nil {
-		return tx
+	if st, ok := ctx.Value(txCtxKey{}).(*txState); ok && st != nil && st.tx != nil {
+		return st.tx
+	}
+	if db == nil {
+		return nil
 	}
 	return db
 }
 
-// SQLTxManager implements welsiprt.TxManager using database/sql transactions.
+// SQLTxManager implements welsiprt.TxManager and welsiprt.TxOptionsManager using database/sql transactions.
+// Nested calls on the same manager reuse the active transaction via SQL SAVEPOINT (safe on SQLite MaxOpenConns=1).
 type SQLTxManager struct {
 	db *sql.DB
 }
@@ -229,22 +250,117 @@ func RegisterHealthCheck(name string, db *sql.DB) {
 }
 
 func (m *SQLTxManager) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	return m.WithinTxOptions(ctx, welsiprt.TxOptions{}, fn)
+}
+
+func mapIsolationLevel(lvl welsiprt.IsolationLevel) sql.IsolationLevel {
+	switch lvl {
+	case welsiprt.IsolationReadUncommitted:
+		return sql.LevelReadUncommitted
+	case welsiprt.IsolationReadCommitted:
+		return sql.LevelReadCommitted
+	case welsiprt.IsolationWriteCommitted:
+		return sql.LevelWriteCommitted
+	case welsiprt.IsolationRepeatableRead:
+		return sql.LevelRepeatableRead
+	case welsiprt.IsolationSnapshot:
+		return sql.LevelSnapshot
+	case welsiprt.IsolationSerializable:
+		return sql.LevelSerializable
+	case welsiprt.IsolationLinearizable:
+		return sql.LevelLinearizable
+	default:
+		return sql.LevelDefault
+	}
+}
+
+func (m *SQLTxManager) WithinTxOptions(ctx context.Context, opts welsiprt.TxOptions, fn func(context.Context) error) error {
+	if st, ok := ctx.Value(txCtxKey{}).(*txState); ok && st != nil && st.mgr == m && st.tx != nil {
+		spName := fmt.Sprintf("welsip_sp_%d", st.spSeq.Add(1))
+		if _, err := st.tx.ExecContext(ctx, "SAVEPOINT "+spName); err != nil {
+			return err
+		}
+		hookMark := st.hooks.Mark()
+		released := false
+		defer func() {
+			if p := recover(); p != nil {
+				st.hooks.Truncate(hookMark)
+				if !released {
+					rbCtx := context.WithoutCancel(ctx)
+					_, _ = st.tx.ExecContext(rbCtx, "ROLLBACK TO SAVEPOINT "+spName)
+					_, _ = st.tx.ExecContext(rbCtx, "RELEASE SAVEPOINT "+spName)
+				}
+				panic(p)
+			}
+		}()
+
+		err := fn(ctx)
+		if err != nil {
+			st.hooks.Truncate(hookMark)
+			rbCtx := context.WithoutCancel(ctx)
+			_, rbErr := st.tx.ExecContext(rbCtx, "ROLLBACK TO SAVEPOINT "+spName)
+			_, relErr := st.tx.ExecContext(rbCtx, "RELEASE SAVEPOINT "+spName)
+			released = true
+			return errors.Join(err, rbErr, relErr)
+		}
+		if _, relErr := st.tx.ExecContext(ctx, "RELEASE SAVEPOINT "+spName); relErr != nil {
+			st.hooks.Truncate(hookMark)
+			return relErr
+		}
+		released = true
+		return nil
+	}
+
 	if m.db == nil {
 		return errors.New("sqlstore: nil *sql.DB")
 	}
-	tx, err := m.db.BeginTx(ctx, nil)
+	var sqlOpts *sql.TxOptions
+	if opts.Isolation != welsiprt.IsolationDefault || opts.ReadOnly {
+		sqlOpts = &sql.TxOptions{
+			Isolation: mapIsolationLevel(opts.Isolation),
+			ReadOnly:  opts.ReadOnly,
+		}
+	}
+	tx, err := m.db.BeginTx(ctx, sqlOpts)
 	if err != nil {
 		return err
 	}
-	txCtx := context.WithValue(ctx, txCtxKey{}, tx)
+	txCtx, hooks := welsiprt.WithTxHookScope(ctx)
+	txCtx = context.WithValue(txCtx, txCtxKey{}, &txState{
+		mgr:   m,
+		tx:    tx,
+		hooks: hooks,
+	})
+
+	committed := false
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback()
+			panic(p)
+		}
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
 	if err := fn(txCtx); err != nil {
-		_ = tx.Rollback()
+		rbErr := tx.Rollback()
+		if rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			return errors.Join(err, rbErr)
+		}
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	return hooks.Run(ctx)
 }
 
-var _ welsiprt.TxManager = (*SQLTxManager)(nil)
+var (
+	_ welsiprt.TxManager        = (*SQLTxManager)(nil)
+	_ welsiprt.TxOptionsManager = (*SQLTxManager)(nil)
+)
 `
 }
 
@@ -307,10 +423,9 @@ func emitSQLAdapter(sp sqlStoreSpec, domainImport, portsImport string, entityFie
 	b.WriteString("import (\n")
 	b.WriteString("\t\"context\"\n")
 	b.WriteString("\t\"database/sql\"\n")
-	if needsErrors {
-		b.WriteString("\t\"errors\"\n")
-	}
+	b.WriteString("\t\"errors\"\n")
 	b.WriteString("\n")
+	_ = needsErrors
 	if usesDomain {
 		b.WriteString(fmt.Sprintf("\t%q\n", domainImport))
 	}
@@ -326,7 +441,8 @@ func emitSQLAdapter(sp sqlStoreSpec, domainImport, portsImport string, entityFie
 			params = append(params, p.Name+" "+p.Type)
 		}
 		b.WriteString(fmt.Sprintf("func (s *%s) %s(%s) %s {\n", structName, q.Name, strings.Join(params, ", "), q.ReturnSpec))
-		b.WriteString("\tif s.db == nil && ConnFromCtx(ctx, s.db) == nil {\n")
+		b.WriteString("\tconn := ConnFromCtx(ctx, s.db)\n")
+		b.WriteString("\tif conn == nil {\n")
 		b.WriteString(emitNilDBReturn(q.ReturnSpec))
 		b.WriteString("\t}\n")
 		b.WriteString(fmt.Sprintf("\tconst query = %q\n", q.SQL))
@@ -336,7 +452,7 @@ func emitSQLAdapter(sp sqlStoreSpec, domainImport, portsImport string, entityFie
 
 		switch {
 		case ret == "error":
-			b.WriteString(fmt.Sprintf("\t_, err := ConnFromCtx(ctx, s.db).ExecContext(ctx, query%s)\n", formatExtraArgs(execArgs)))
+			b.WriteString(fmt.Sprintf("\t_, err := conn.ExecContext(ctx, query%s)\n", formatExtraArgs(execArgs)))
 			b.WriteString("\treturn err\n")
 		case strings.HasPrefix(ret, "([]"):
 			elemType := extractFirstReturnType(ret)
@@ -344,7 +460,7 @@ func emitSQLAdapter(sp sqlStoreSpec, domainImport, portsImport string, entityFie
 			isPtr := strings.HasPrefix(elemClean, "*")
 			baseType := strings.TrimPrefix(elemClean, "*")
 
-			b.WriteString(fmt.Sprintf("\trows, err := ConnFromCtx(ctx, s.db).QueryContext(ctx, query%s)\n", formatExtraArgs(execArgs)))
+			b.WriteString(fmt.Sprintf("\trows, err := conn.QueryContext(ctx, query%s)\n", formatExtraArgs(execArgs)))
 			b.WriteString("\tif err != nil {\n\t\treturn nil, err\n\t}\n")
 			b.WriteString("\tdefer rows.Close()\n")
 			b.WriteString(fmt.Sprintf("\tvar out %s\n", elemType))
@@ -364,7 +480,7 @@ func emitSQLAdapter(sp sqlStoreSpec, domainImport, portsImport string, entityFie
 			isPtr := strings.HasPrefix(retType, "*")
 			baseType := strings.TrimPrefix(retType, "*")
 
-			b.WriteString(fmt.Sprintf("\trow := ConnFromCtx(ctx, s.db).QueryRowContext(ctx, query%s)\n", formatExtraArgs(execArgs)))
+			b.WriteString(fmt.Sprintf("\trow := conn.QueryRowContext(ctx, query%s)\n", formatExtraArgs(execArgs)))
 			b.WriteString(fmt.Sprintf("\tvar out %s\n", baseType))
 			scanTargets := buildScanTargets("&out", baseType, entityFields)
 			b.WriteString(fmt.Sprintf("\terr := row.Scan(%s)\n", strings.Join(scanTargets, ", ")))

@@ -96,7 +96,7 @@ func LoadConfig(projectDir string) (Config, error) {
 		cfg.Addr = ":8080"
 	}
 	if strings.TrimSpace(cfg.Edition) == "" {
-		cfg.Edition = "2026"
+		cfg.Edition = "pure-go"
 	}
 	if _, err := cfg.ResolveSugarOptions(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", cfgPath, err)

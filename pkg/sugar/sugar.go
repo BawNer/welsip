@@ -29,14 +29,15 @@ func DefaultOptions() Options {
 }
 
 // OptionsForEdition resolves default sugar options for a named welsip edition.
+// Standard Go ("pure-go") is the default; "2026" opts into Go+ syntax sugar.
 func OptionsForEdition(edition string) (Options, error) {
 	switch edition {
-	case "", "2026":
-		return DefaultOptions(), nil
-	case "pure-go":
+	case "", "pure-go":
 		return Options{}, nil
+	case "2026":
+		return DefaultOptions(), nil
 	default:
-		return Options{}, fmt.Errorf("unknown welsip edition %q (supported: \"2026\", \"pure-go\")", edition)
+		return Options{}, fmt.Errorf("unknown welsip edition %q (supported: \"pure-go\", \"2026\")", edition)
 	}
 }
 

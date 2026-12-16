@@ -188,13 +188,13 @@ func Complete(content string, line, col int) []CompletionItem {
 			{Label: "inject", Kind: 15, Detail: "Compile-time DI macro", InsertText: `${1:repo} := inject[${2:ports.Repo}]()`, InsertTextFormat: 2},
 			{Label: "await.all", Kind: 15, Detail: "Parallel errgroup execution", InsertText: `${1:a}, ${2:b} := await.all(${3:call1()}, ${4:call2()})?`, InsertTextFormat: 2},
 			{Label: "welsip.Map", Kind: 15, Detail: "Compile-time struct mapper", InsertText: `welsip.Map[${1:Output}](${2:entity})`, InsertTextFormat: 2},
-			{Label: "async func Execute", Kind: 15, Detail: "Async usecase entrypoint", InsertText: "async func Execute(in Input) (Output, error) {\n\t$0\n\treturn Output{}, nil\n}", InsertTextFormat: 2},
+			{Label: "func Execute", Kind: 15, Detail: "UseCase entrypoint (pure Go)", InsertText: "func Execute(ctx context.Context, in Input) (Output, error) {\n\t$0\n\treturn Output{}, nil\n}", InsertTextFormat: 2},
 		}
 	default:
 		return []CompletionItem{
 			{Label: "<route>", Kind: 15, Detail: "HTTP route block", InsertText: `<route method="${1|GET,POST,PUT,DELETE|}" path="${2:/api/v1/resource}" status="${3:200}" />`, InsertTextFormat: 2},
 			{Label: "<contract>", Kind: 15, Detail: "Input/Output DTOs", InsertText: "<contract>\n  input {\n    $1\n  }\n  output {\n    $2\n  }\n</contract>", InsertTextFormat: 2},
-			{Label: "<usecase>", Kind: 15, Detail: "Feature business logic", InsertText: "<usecase>\n  async func Execute(in Input) (Output, error) {\n    $0\n    return Output{}, nil\n  }\n</usecase>", InsertTextFormat: 2},
+			{Label: "<usecase>", Kind: 15, Detail: "Feature business logic", InsertText: "<usecase>\n  func Execute(ctx context.Context, in Input) (Output, error) {\n    $0\n    return Output{}, nil\n  }\n</usecase>", InsertTextFormat: 2},
 			{Label: "<store>", Kind: 15, Detail: "In-memory repository port", InsertText: `<store port="${1:ItemsRepo}" entity="${2:domain.Item}" key="ID" />`, InsertTextFormat: 2},
 			{Label: "<sql>", Kind: 15, Detail: "database/sql repository port", InsertText: "<sql port=\"${1:ItemsSQLRepo}\">\n  -- name: Save(o *domain.Item) error\n  $0\n</sql>", InsertTextFormat: 2},
 			{Label: "<test>", Kind: 15, Detail: "Unit test block with auto-mocks", InsertText: "<test>\n  func Test${1:Feature}(t *testing.T) {\n    $0\n  }\n</test>", InsertTextFormat: 2},

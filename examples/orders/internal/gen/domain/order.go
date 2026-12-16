@@ -278,13 +278,10 @@ func NewOrder(userID string, items []OrderItem) (*Order, error) {
 		return nil, ErrEmptyItems
 	}
 
-	_rAcc0 := int64(0)
+	var total int64
 	for _, item := range items {
-		acc := _rAcc0
-		_ = acc
-		_rAcc0 = acc + item.Price*int64(item.Qty)
+		total += item.Price * int64(item.Qty)
 	}
-	total := _rAcc0
 	seq := orderSeq.Add(1)
 
 	return &Order{

@@ -41,7 +41,7 @@ This creates `components/orders/quote_shipping.wsp` with PascalCase identifier `
 <usecase>
   @cache(ttl="1m", key="in.UserID")
   @trace("orders.quote_shipping")
-  async func Execute(in Input) (Output, error) {
+  func Execute(ctx context.Context, in Input) (Output, error) {
     if in.ItemCount <= 0 {
       return Output{ShippingCost: 0, Eligible: false}, nil
     }
@@ -101,29 +101,37 @@ When `welsip lint` flags `fat-usecase` or a single `.wsp` file starts accumulati
 
   @tx
   @trace("orders.create")
-  async func Execute(in Input) (Output, error) {
-    validItems := in.Items.filter(i => i.Qty > 0)
+  func Execute(ctx context.Context, in Input) (Output, error) {
+    if _, err := checkUserQuota(ctx, in.UserID); err != nil {
+      return Output{}, err
+    }
+    quote, err := shipping.Execute(ctx, ports.OrdersQuoteShippingInput{
+      UserID:    in.UserID,
+      ItemCount: len(in.Items),
+    })
+    if err != nil {
+      return Output{}, err
+    }
 
-    _, quote := await.all(
-      checkUserQuota(in.UserID),
-      shipping.Execute(ports.OrdersQuoteShippingInput{
-        UserID:    in.UserID,
-        ItemCount: len(validItems),
-      }),
-    )?
-
-    order := domain.NewOrder(in.UserID, validItems)?
+    order, err := domain.NewOrder(in.UserID, in.Items)
+    if err != nil {
+      return Output{}, err
+    }
     order.Total += quote.ShippingCost
-    orders.Save(order)?
+    if err := orders.Save(ctx, order); err != nil {
+      return Output{}, err
+    }
 
-    out := welsip.Map[Output](order)
-    bus.Publish("order.created", out)?
+    out := Output{OrderID: order.ID, Total: order.Total, Status: order.Status}
+    _ = welsiprt.AfterCommit(ctx, func(txCtx context.Context) error {
+      return bus.Publish(txCtx, "order.created", out)
+    })
     return out, nil
   }
 </usecase>
 ```
 
-Each piece stays ~30–80 lines, independently readable and testable, while `create.wsp` reads like a high-level checklist. Notice `ctx` is automatically threaded into `shipping.Execute(...)`, even inside `await.all(...)`.
+Each piece stays ~30–80 lines, independently readable and testable, while `create.wsp` reads like a high-level checklist and defers `bus.Publish` via `welsiprt.AfterCommit` until the SQL transaction commits.
 
 ### Pattern 2: Sharing Logic Across HTTP, RPC, Cron, and Subscribers
 
@@ -135,7 +143,7 @@ If both a REST checkout endpoint (`features/orders/create.wsp`), an event subscr
 
 Components can inject other components (`ports.<Other>Component`):
 - `welsipc` validates the entire graph at compile time and fails immediately with the full cycle path (`circular component dependency detected: ports.AComponent -> ports.BComponent -> ports.AComponent`) if a cycle is introduced.
-- **`@tx` composition**: When a feature (or outer component) wraps `Execute` with `@tx`, `TxManager.WithinTx` stores the transaction in `ctx`. Downstream components called with that `ctx` automatically participate in the same transaction.
+- **`@tx` composition**: When a feature (or outer component) wraps `Execute` with `@tx`, `SQLTxManager.WithinTx` stores the active transaction in `ctx` and automatically opens a SQL `SAVEPOINT` for nested `@tx` components on the same manager (zero extra pool connections, safe with single-writer SQLite `SetMaxOpenConns(1)`). Use `welsiprt.AfterCommit(ctx, fn)` for event publishing or cache invalidation so rolled-back savepoints/transactions never leak side effects.
 - **Per-component `@cache`**: Expensive sub-steps (policy lookups, exchange rates, feature flags) can cache their own outputs independently via `@cache(ttl="...", key="...")` without caching the entire outer request.
 
 ### Pattern 4: Clean Unit & Integration Testing

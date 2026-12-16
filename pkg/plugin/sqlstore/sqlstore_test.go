@@ -63,7 +63,9 @@ func TestSQLStoreGeneratesValidGo(t *testing.T) {
 	if len(out.Files) != 3 {
 		t.Fatalf("expected 3 files (tx.go, port, adapter), got %d", len(out.Files))
 	}
-	if len(out.DIProviders) != 1 || out.DIProviders[0].PortType != "ports.OrdersSQLRepo" {
+	if len(out.DIProviders) != 2 ||
+		out.DIProviders[0].PortType != "ports.OrdersSQLRepo" ||
+		out.DIProviders[1].PortType != "welsiprt.TxManager" {
 		t.Fatalf("unexpected DIProviders: %+v", out.DIProviders)
 	}
 
@@ -75,9 +77,14 @@ func TestSQLStoreGeneratesValidGo(t *testing.T) {
 	}
 
 	adapter := out.Files[2].Content
-	if !strings.Contains(adapter, "ConnFromCtx(ctx, s.db).ExecContext") ||
+	if !strings.Contains(adapter, "conn := ConnFromCtx(ctx, s.db)") ||
+		!strings.Contains(adapter, "conn.ExecContext") ||
 		!strings.Contains(adapter, "o.ID, o.UserID, o.Total, o.Status, o.CreatedAt") ||
 		!strings.Contains(adapter, "sql.ErrNoRows") {
 		t.Fatalf("unexpected adapter code:\n%s", adapter)
+	}
+	txHelper := out.Files[0].Content
+	if !strings.Contains(txHelper, "SAVEPOINT ") || !strings.Contains(txHelper, "WithinTxOptions") {
+		t.Fatalf("expected SAVEPOINT + WithinTxOptions in tx helper:\n%s", txHelper)
 	}
 }

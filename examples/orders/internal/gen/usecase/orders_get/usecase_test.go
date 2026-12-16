@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-//line features/orders/get.wsp:30
+//line features/orders/get.wsp:33
 func TestGetOrderUsesCacheAndNotFound(t *testing.T) {
 	repo := &mocks.MockOrdersRepo{
 		GetByIDFunc: func(ctx context.Context, id string) (*domain.Order, error) {

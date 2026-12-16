@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-//line features/orders/create.wsp:54
+//line features/orders/create.wsp:80
 func TestCreateOrderPublishesEventAndSaves(t *testing.T) {
 	var saved *domain.Order
 	repo := &mocks.MockOrdersRepo{
@@ -31,7 +31,7 @@ func TestCreateOrderPublishesEventAndSaves(t *testing.T) {
 		},
 	}
 
-	uc := New(welsiprt.NoopTxManager{}, repo, bus, shippingMock)
+	uc := New(repo, bus, shippingMock)
 	out, err := uc.Execute(context.Background(), Input{
 		UserID: "u-1",
 		Items:  []domain.OrderItem{{SKU: "A1", Qty: 2, Price: 500}},

@@ -1,17 +1,61 @@
 # welsip
 
-**welsip** is a Vue-inspired backend Go framework built around Single-File Components (`.wsp`), a compile-time AST/sugar compiler (`welsipc`) targeting strict Clean Architecture, a Vite/Nuxt-style compile-time plugin pipeline, and a zero-downtime `welsip dev` hot-reload proxy.
+**welsip** is a zero-dependency **AOT backend compiler and Single-File Component (`.wsp`) specification** for Go. Each endpoint lives in one readable `.wsp` file (`<route>`, `<contract>`, `<usecase>`) and compiles ahead of time into strict **Clean Architecture** Go code (`adapters -> ports -> usecase -> domain`) with zero runtime reflection, static routing, zero-alloc validation/JSON codecs, and safe `welsip eject` back to plain Go at any time.
 
-Zero external dependencies in the compiler and runtime — pure Go 1.24 standard library.
+Standard Go (`"edition": "pure-go"`) is the default inside `<domain>`, `<usecase>`, and `<test>` blocks — no custom language on top of Go is required.
 
-## Philosophy
+```html
+<!-- features/orders/get.wsp -->
+<route method="GET" path="/api/v1/orders/{id}" status="200" cache="30s" />
 
-1. **Vertical Slices in Source → Clean Architecture on Output**: Each feature lives in a single `.wsp` file (`<route>`, `<contract>`, `<usecase>`, `<store>`). `welsipc` splits and compiles it into strict unidirectional layers (`adapters -> ports -> usecase -> domain`) under `internal/gen/`.
-2. **Vue Hybrid Syntax**:
-   - Declarative blocks (`<entity>`, `<errors>`, `<route>`, `<contract>`, `<store>`) use a lightweight static DSL for codegen and architecture validation.
-   - Code blocks (`<domain>`, `<usecase>`) are a transparent superset of Go with compile-time DI macros (`inject[T]()`) and zero-overhead sugar (`async`/`await`/`await.all`, `?`, `=>`, `.filter`/`.reduce`/`.map`, `??`, `@tx`/`@trace`/`@retry`).
-3. **No Reflection Magic**: All DI wiring, validation, routing, and decorators are resolved and generated at compile time.
-4. **Source Maps (`//line`) & Safe Eject**: Generated `.go` files include `//line` directives so compiler diagnostics and stack traces point to `.wsp` sources, and `welsip eject` turns a project into standalone Go.
+<contract>
+  input {
+    ID string @from("path.id") @validate("required")
+  }
+  output {
+    Order *domain.Order
+  }
+</contract>
+
+<usecase>
+  orders := inject[ports.OrdersRepo]()
+
+  @trace("orders.get")
+  func Execute(ctx context.Context, in Input) (Output, error) {
+    order, err := orders.GetByID(ctx, in.ID)
+    if err != nil {
+      return Output{}, err
+    }
+    if order == nil {
+      return Output{}, domain.ErrOrderNotFound
+    }
+    return Output{Order: order}, nil
+  }
+</usecase>
+```
+
+## Core Architecture & Guarantees
+
+1. **AOT Codegen Over Reflection**:
+   - **Static HTTP Router (`httpstd`)**: compiles routes into a specialized `switch`/prefix matcher with path params, `HEAD` support, `405 Allow`, JSON fallbacks, and optional edge response caching (`ETag` + `304`).
+   - **Zero-Reflection JSON & Validation**: generates `AppendJSON` + pooled writers, `UnmarshalJSONBytes` (`JSONScanner` + pooled body reader), and branch-based `Input.Validate()` (`~53 ns / 0 allocs`, no `reflect` anywhere in `welsiprt`).
+   - **Direct Go DTOs (`import`)**: reference existing domain structs (`output pkg.Type` or `output []pkg.Type`) and external dependencies (`pgxpool`, `sqlc`, `redis`) directly with `"external": true` providers in `welsip.json`.
+2. **Clean Architecture Enforced at Compile Time**:
+   - Features (`features/`) and reusable steps (`components/`) cannot cross-couple (`feature -> feature` and cycles `comp A -> comp B -> comp A` fail compilation; `<domain>` cannot import transport/DB).
+3. **Standard Go by Default + Safe Escape Hatches**:
+   - Standard Go (`"edition": "pure-go"`) is the default; existing tools (`gopls`, Delve, `golangci-lint`, `go test`) work against plain generated Go.
+   - `welsip eject` produces standalone compilable Go with zero lock-in.
+
+## Optional Plugins & Opt-In Extensions
+
+- **Plugins (`welsip.json`)**: `httpstd`, `openapi`, `metrics`, `rpc` (Protobuf v3 + `/rpc`), `memstore`, `sqlstore` (lightweight `database/sql` adapter with `SQLTxManager` nested `SAVEPOINT` propagation and `AfterCommit` hooks — or use `pgx`/`sqlc` via `"external": true`).
+- **Opt-In Go+ Sugar (`"edition": "2026"`)**: optional syntax toggles (`tryOp`, `async`, `arrow`, `nullish`, `implicitCtx`, `mapper`) if desired per project.
+
+## Performance Snapshot (`benchmarks/README.md`, Apple M1 Pro)
+
+- `GET /orders/{id}`: **`242 ns/op` | `160 B/op` | `3 allocs/op`** (faster than raw `net/http` `610 ns` thanks to AOT `AppendJSON` + static router)
+- `POST /orders` (valid JSON + 5-field validation): **`~714 ns/op` | `368 B/op` | `11 allocs/op`** (vs `net/http` `3.2 µs / 1537 B / 29 allocs`)
+- In-process `@memo` hit: **`10.1 ns/op` | `0 allocs/op`** (singleton) / **`60.3 ns/op` | `0 allocs/op`** (keyed shards)
 
 ## Installation
 
@@ -27,10 +71,10 @@ go install github.com/BawNer/welsip/cmd/welsip-ls@latest   # optional .wsp LSP s
 ## CLI Commands
 
 ```bash
-welsip init my-api                       # Interactive or scripted (--yes) project scaffold
+welsip init my-api                       # Interactive or scripted (--yes) pure-go project scaffold
 welsip new feature users/register        # Scaffold feature (+ component, domain, worker, sql)
 welsip fmt --dir examples/orders         # Format .wsp SFC files (--check for CI)
-welsip lint --dir examples/orders        # Check Clean Architecture, routes, style, and OpenAPI drift (--openapi)
+welsip lint --dir examples/orders        # Check Clean Architecture, routes, tx safety, and OpenAPI drift (--openapi)
 welsip doctor --dir examples/orders      # Inspect Go toolchain, LSP, config, and project health
 welsip build --dir examples/orders       # Compile .wsp files into Clean Architecture Go code
 welsip test --dir examples/orders        # Compile <test> blocks & port mocks and run go test
@@ -44,10 +88,9 @@ welsip version                           # Print version
 
 ## Go Version Compatibility
 
-- **Zero external dependencies**: compiler, LSP (`welsip-ls`), and runtime (`welsiprt`) rely exclusively on the Go standard library (`go/ast`, `go/parser`, `go/format`, `net/http`, `database/sql`).
-- **Compiles to standard Go**: future Go compiler, GC, and stdlib improvements apply automatically.
-- **Editions & Sugar Toggles (`welsip.json`)**: `"edition": "2026"` (default) or `"pure-go"`, plus granular `"sugar"` toggles (`tryOp`, `async`, `arrow`, `nullish`, `implicitCtx`, `mapper`) protect existing codebases if future Go releases introduce overlapping syntax.
-- **Multi-version CI**: tested across Go 1.24 and latest stable Go in GitHub Actions.
+- **Zero external dependencies**: compiler, LSP (`welsip-ls`), and runtime (`welsiprt`) use exclusively the Go standard library (`go/ast`, `go/parser`, `go/format`, `net/http`, `database/sql`).
+- **Compiles to standard Go**: future Go compiler, GC, and stdlib improvements apply automatically, and `"edition": "pure-go"` guarantees no syntax conflicts.
+- **Multi-version CI**: verified across Go 1.24 and latest stable Go in GitHub Actions.
 
 ## Documentation
 

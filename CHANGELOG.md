@@ -2,6 +2,15 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.11.0 — 2026-12-17
+- **Transaction Safety, Nested `@tx` & SQLite Fixes (`sqlstore` + `welsiprt`)**:
+  - Fixed typed-nil `DBTX((*sql.DB)(nil)) != nil` panic in `ConnFromCtx` and generated `sqlstore` adapters; eliminated double `ConnFromCtx` calls and guaranteed `"errors"` import.
+  - Added nested transaction propagation via SQL-99 `SAVEPOINT` / `ROLLBACK TO SAVEPOINT` / `RELEASE SAVEPOINT` in `SQLTxManager.WithinTxOptions` so nested `@tx` components reuse the active `*sql.Tx` without extra pool connections (preventing deadlocks and SQLite `SQLITE_BUSY` under `SetMaxOpenConns(1)`).
+  - Added `defer` panic rollback guard, `errors.Join` rollback error propagation, `welsiprt.TxOptionsManager` (`IsolationLevel` + `ReadOnly`), and `welsiprt.AfterCommit(ctx, fn)` post-commit hooks (automatically truncated if a nested savepoint rolls back).
+  - Registered `welsiprt.TxManager` in `sqlstore` DI providers and made `welsiprt.Retry` skip non-retryable errors (`ValidationError`, non-408/409/429 4xx `DomainError`, `context.Canceled`/`DeadlineExceeded`, custom `RetryableError`).
+  - Added `tx-concurrent-await` (error) and `tx-noop-manager` (warning) lint rules in `welsip lint`.
+- **`pure-go` Default Edition**: Switched `welsip` default syntax edition from `"2026"` to `"pure-go"` (`welsip.json`, `welsip init` / `welsip new`, `examples/orders/`, LSP snippets, README, and docs). `.wsp` features write standard Go inside `<usecase>`/`<domain>`/`<test>` by default while Go+ sugar remains available opt-in via `"edition": "2026"`.
+
 ## v1.10.0 — 2026-12-16
 - **Tier 1 — Edge HTTP Response Cache on `<route>`**: Added `cache="30s" | "static"`, optional `swr="5m"`, `vary="query,auth,header:<Name>"`, and `invalidateOn="topic1,topic2"` on `<route>` (`GET`/`HEAD` only). Serves pre-serialized immutable HTTP snapshots via `welsiprt.RouteResponseCache` & `WriteCachedHTTP` with `ETag` + `304 Not Modified`, `X-Welsip-Cache: HIT|MISS|STALE`, SWR background refresh via `BackgroundPool`, `atomic.Pointer` lock-free singleton slot when unkeyed, 32 cache-line-padded shards when keyed, and automatic `EventBus` invalidation subscriptions in `httpstd`. Compile-time guardrails reject non-GET/HEAD routes, `response="stream"`, `swr` without TTL (`cache="static"`), and `auth != ""` + `cache != ""` without `vary="auth"`.
 - **Tier 2 — Zero-Serde L1 `@memo` Decorator**: Added `@memo(ttl="1m", key="...", swr="...", invalidateOn="...")` and `@memo("static")` for `<usecase>` in both `features/` and `components/`. Caches typed `Output` values directly in `welsiprt.MemoCache[Output]` without JSON serialization (`Lookup`/`Store`/`TriggerSWR` avoid closure heap allocations on hits), provides `InvalidateMemo()`, and wires `invalidateOn` topics automatically via `EventBus` in `di/wire_gen.go`.

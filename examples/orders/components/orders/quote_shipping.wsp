@@ -13,7 +13,7 @@
 <usecase>
   @cache(ttl="1m", key="in.UserID")
   @trace("orders.quote_shipping")
-  async func Execute(in Input) (Output, error) {
+  func Execute(ctx context.Context, in Input) (Output, error) {
     if in.ItemCount <= 0 {
       return Output{ShippingCost: 0, Eligible: false}, nil
     }

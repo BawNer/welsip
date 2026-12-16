@@ -15,11 +15,19 @@
   orders := inject[ports.OrdersRepo]()
 
   @trace("orders.list")
-  async func Execute(in Input) (Output, error) {
-    all := orders.List()?
+  func Execute(ctx context.Context, in Input) (Output, error) {
+    all, err := orders.List(ctx)
+    if err != nil {
+      return Output{}, err
+    }
     result := all
     if in.Status != "" {
-      result = all.filter(o => o.Status == in.Status)
+      result = make([]*domain.Order, 0, len(all))
+      for _, o := range all {
+        if o.Status == in.Status {
+          result = append(result, o)
+        }
+      }
     }
     return Output{
       Orders: result,

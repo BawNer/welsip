@@ -66,12 +66,10 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	orders := uc.orders
 	_ = orders
 
-	_t0_0, _err0 := orders.GetByID(ctx, in.ID)
-	if _err0 != nil {
-		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/get.wsp:21: %w", _err0)
+	order, err := orders.GetByID(ctx, in.ID)
+	if err != nil {
+		return Output{}, err
 	}
-	order := _t0_0
 	if order == nil {
 		return Output{}, domain.ErrOrderNotFound
 	}
