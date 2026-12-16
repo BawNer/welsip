@@ -89,6 +89,10 @@ func (a *accessLogRecorder) WriteHeader(code int) {
 	a.ResponseWriter.WriteHeader(code)
 }
 
+func (a *accessLogRecorder) Unwrap() http.ResponseWriter {
+	return a.ResponseWriter
+}
+
 // AccessLogMiddleware logs completed HTTP requests with method, path, status, duration_ms, and request_id.
 func AccessLogMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -62,9 +62,9 @@ func (g GuildID) IsZero() bool {
   )
 
   input {
-    GuildID ids.GuildID @from("path.guild_id") @validate("required")
-    Since   *time.Time  @from("query.since")
-    ActorID ids.GuildID @from("auth.sub")
+    TargetGuildID ids.GuildID @from("path.guild_id") @validate("required")
+    Since         *time.Time  @from("query.since")
+    ActorID       ids.GuildID @from("auth.sub")
   }
 
   output {
@@ -87,7 +87,7 @@ func (g GuildID) IsZero() bool {
     }
     tag, _ := welsiprt.ClaimsData[string](ctx)
     return Output{
-      GuildID: string(in.GuildID),
+      GuildID: string(in.TargetGuildID),
       ActorID: string(in.ActorID),
       Since:   sinceStr,
       IP:      welsiprt.RequestClientIP(ctx),
@@ -102,7 +102,7 @@ func (g GuildID) IsZero() bool {
 <test>
   func TestGuildInspect(t *testing.T) {
     uc := New()
-    out, err := uc.Execute(context.Background(), Input{GuildID: "g-123"})
+    out, err := uc.Execute(context.Background(), Input{TargetGuildID: "g-123"})
     if err != nil || out.GuildID != "g-123" {
       t.Fatalf("unexpected (%+v, %v)", out, err)
     }

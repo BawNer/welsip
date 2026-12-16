@@ -2,6 +2,10 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.7.1 — 2026-12-16
+- **`jsonFallbackWriter` `ResponseController` Delegation**: `(*jsonFallbackWriter).Hijack()` and `Flush()` now delegate via `http.NewResponseController(f.w)` instead of single-level type assertions, fixing WebSocket (`/ws`) upgrades and SSE flushing through outer `Unwrap()`-only middlewares (such as access loggers). Added `Unwrap()` to `accessLogRecorder` (`AccessLogMiddleware`) and generated metrics `statusRecorder`.
+- **Consistent Path Parameter Name in `MapPathParamError`**: `httpstd` now passes the actual `@from("path.<param>")` key (rather than the Go field's `JSONName`, e.g. `"user_id"` even when the field is `TargetUserID @from("path.user_id")`) to `cfg.PathParamError`.
+
 ## v1.7.0 — 2026-12-16
 - **Lock-Free & Sharded `welsiprt` Primitives**: Replaced mutex locks with `atomic.Pointer[Claims]` in `RequestState`, lock-free Copy-on-Write snapshots in `MemoryEventBus` (wait-free `Publish`), lock-free `sync.Map` + `atomic.Uint64` counters in `MetricsRegistry`, and 32 cache-line-padded shards in `MemoryCache` and `MemoryRateLimitStore`.
 - **Compile-Time `AppendJSON` & Pooled Buffers**: `welsipc` generates reflection-free `AppendJSON(dst []byte) []byte` methods for `<entity>` and `<contract> output` structs paired with a `sync.Pool` buffer path in `welsiprt.WriteJSON` (surpassing raw `net/http + encoding/json` on `GET` at `394.2 ns / 176 B / 4 allocs`, `GET Auth` at `689.4 ns`, and `POST` at `3007 ns / 24 allocs`).

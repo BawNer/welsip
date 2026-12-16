@@ -496,14 +496,9 @@ func (f *jsonFallbackWriter) Unwrap() http.ResponseWriter {
 }
 
 func (f *jsonFallbackWriter) Flush() {
-	if fl, ok := f.w.(http.Flusher); ok {
-		fl.Flush()
-	}
+	_ = http.NewResponseController(f.w).Flush()
 }
 
 func (f *jsonFallbackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	if hj, ok := f.w.(http.Hijacker); ok {
-		return hj.Hijack()
-	}
-	return nil, nil, http.ErrNotSupported
+	return http.NewResponseController(f.w).Hijack()
 }
