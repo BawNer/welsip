@@ -2,6 +2,13 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.7.0 — 2026-12-16
+- **Lock-Free & Sharded `welsiprt` Primitives**: Replaced mutex locks with `atomic.Pointer[Claims]` in `RequestState`, lock-free Copy-on-Write snapshots in `MemoryEventBus` (wait-free `Publish`), lock-free `sync.Map` + `atomic.Uint64` counters in `MetricsRegistry`, and 32 cache-line-padded shards in `MemoryCache` and `MemoryRateLimitStore`.
+- **Compile-Time `AppendJSON` & Pooled Buffers**: `welsipc` generates reflection-free `AppendJSON(dst []byte) []byte` methods for `<entity>` and `<contract> output` structs paired with a `sync.Pool` buffer path in `welsiprt.WriteJSON` (surpassing raw `net/http + encoding/json` on `GET` at `394.2 ns / 176 B / 4 allocs`, `GET Auth` at `689.4 ns`, and `POST` at `3007 ns / 24 allocs`).
+- **Dead-`RequestState` Elimination & Direct `_claims` Binding**: `httpstd` skips `RequestState` / `r.WithContext` on stateless routes (`meta="auto|none|always"` override on `<route>`) and binds `@from("auth.*")` directly from `_claims` on auth routes without re-entering `context`.
+- **Zero-Alloc Validation (`52.7 ns / 0 allocs`) & Sugar Fusion**: Replaced `net/mail.ParseAddress` in `welsiprt.IsValidEmail` with a 0-alloc RFC byte scanner, hoisted single-pass `TrimSpace`/`RuneCountInString` CSE in generated `Validate()`, and fused `.filter().reduce()` into a single allocation-free loop.
+- **Safe Async Background Execution**: Added bounded `welsiprt.BackgroundPool` (panic recovery, `context.WithoutCancel`, task timeouts, graceful drain in `App.Close`), `welsiprt.After(ctx, fn)` post-response hooks (dispatched only on success), `<subscribe async="true" />`, `@cache(..., swr="...")` Stale-While-Revalidate with singleflight refresh, and automatic background TTL cleanup in `App.StartWorkers`.
+
 ## v1.6.0 — 2026-12-16
 - **Hot-Path Runtime Allocations (−2 allocs/req)**: Embedded `ResponseMeta` by value inside `RequestState` and removed unconditional `make(http.Header)` allocation in `NewResponseMeta()`, cutting 2 heap allocations on every HTTP request and keeping authenticated routes at zero extra allocations.
 - **Zero-Map `Validate()` & Decorator-Free `Execute`**: Replaced `_seen` map + `_addErr` closure in generated `Input.Validate()` with static per-field `if / else if` chains (−11% invalid validation latency), and emitted direct `return uc.execute(ctx, in)` when a usecase uses no decorators (`@tx`/`@cache`/`@trace`/`@retry`).

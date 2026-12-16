@@ -29,19 +29,31 @@ type rateBucket struct {
 	resetAt time.Time
 }
 
-// MemoryRateLimitStore is a thread-safe fixed-window in-memory RateLimitStore with TTL eviction.
-type MemoryRateLimitStore struct {
+type rateLimitShard struct {
 	mu        sync.Mutex
 	buckets   map[string]rateBucket
 	lastSweep time.Time
+	_         [64]byte // prevent false sharing across CPU cache lines
 }
 
-// NewMemoryRateLimitStore constructs an in-memory RateLimitStore.
+// MemoryRateLimitStore is a 32-shard fixed-window in-memory RateLimitStore with TTL eviction.
+type MemoryRateLimitStore struct {
+	shards [shardCount]rateLimitShard
+}
+
+// NewMemoryRateLimitStore constructs a sharded in-memory RateLimitStore.
 func NewMemoryRateLimitStore() *MemoryRateLimitStore {
-	return &MemoryRateLimitStore{
-		buckets:   make(map[string]rateBucket),
-		lastSweep: time.Now(),
+	s := &MemoryRateLimitStore{}
+	now := time.Now()
+	for i := range s.shards {
+		s.shards[i].buckets = make(map[string]rateBucket)
+		s.shards[i].lastSweep = now
 	}
+	return s
+}
+
+func (s *MemoryRateLimitStore) shard(key string) *rateLimitShard {
+	return &s.shards[fnv32a(key)&(shardCount-1)]
 }
 
 // Allow checks and increments the fixed-window counter for key.
@@ -53,43 +65,49 @@ func (s *MemoryRateLimitStore) Allow(_ context.Context, key string, limit int, w
 		window = time.Minute
 	}
 	now := time.Now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	sh := s.shard(key)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
 
-	if len(s.buckets) > 1024 && now.Sub(s.lastSweep) > time.Minute {
-		s.sweepLocked(now)
+	if len(sh.buckets) > 128 && now.Sub(sh.lastSweep) > time.Minute {
+		sweepShardLocked(sh, now)
 	}
 
-	b, ok := s.buckets[key]
+	b, ok := sh.buckets[key]
 	if !ok || !now.Before(b.resetAt) {
 		resetAt := now.Add(window)
-		s.buckets[key] = rateBucket{count: 1, resetAt: resetAt}
+		sh.buckets[key] = rateBucket{count: 1, resetAt: resetAt}
 		return true, max(limit-1, 0), resetAt, nil
 	}
 	if b.count >= limit {
 		return false, 0, b.resetAt, nil
 	}
 	b.count++
-	s.buckets[key] = b
+	sh.buckets[key] = b
 	return true, max(limit-b.count, 0), b.resetAt, nil
 }
 
-// Sweep removes expired rate-limit buckets and returns the number removed.
+// Sweep removes expired rate-limit buckets across all shards and returns the total removed.
 func (s *MemoryRateLimitStore) Sweep(now time.Time) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sweepLocked(now)
+	removed := 0
+	for i := range s.shards {
+		sh := &s.shards[i]
+		sh.mu.Lock()
+		removed += sweepShardLocked(sh, now)
+		sh.mu.Unlock()
+	}
+	return removed
 }
 
-func (s *MemoryRateLimitStore) sweepLocked(now time.Time) int {
+func sweepShardLocked(sh *rateLimitShard, now time.Time) int {
 	removed := 0
-	for k, b := range s.buckets {
+	for k, b := range sh.buckets {
 		if !now.Before(b.resetAt) {
-			delete(s.buckets, k)
+			delete(sh.buckets, k)
 			removed++
 		}
 	}
-	s.lastSweep = now
+	sh.lastSweep = now
 	return removed
 }
 

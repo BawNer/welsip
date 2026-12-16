@@ -17,8 +17,8 @@ import (
 // with bidirectional 0-based line maps (Volar approach).
 type VirtualDoc struct {
 	GoCode      string
-	WelsipToGo    map[int]int
-	GoToWelsip    map[int]int
+	WelsipToGo  map[int]int
+	GoToWelsip  map[int]int
 	Diagnostics []Diagnostic
 }
 
@@ -166,7 +166,7 @@ func ProjectToGo(uri, content string) (*VirtualDoc, error) {
 	if _, parseErr := parser.ParseFile(fset, fileName+".go", v.GoCode, parser.AllErrors); parseErr != nil {
 		if el, ok := parseErr.(scanner.ErrorList); ok {
 			for _, e := range el {
-				welsipLine := v.MapGoLineToWelsip(e.Pos.Line - 1) + 1
+				welsipLine := v.MapGoLineToWelsip(e.Pos.Line-1) + 1
 				v.Diagnostics = append(v.Diagnostics, Diagnostic{
 					Range:    lineRange(content, welsipLine),
 					Severity: 1,

@@ -19,7 +19,7 @@ import (
 	"github.com/BawNer/welsip/runtime/welsiprt"
 )
 
-const version = "1.6.0"
+const version = "1.7.0"
 
 func main() {
 	if len(os.Args) < 2 {

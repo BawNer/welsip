@@ -17,23 +17,26 @@ type httpMetricKey struct {
 }
 
 type httpMetricStat struct {
-	count      uint64
-	durationMs float64
+	count      atomic.Uint64
+	durationUs atomic.Uint64
 }
 
-// MetricsRegistry collects HTTP, cache, and cron metrics and exposes Prometheus text format.
+// MetricsRegistry collects HTTP, cache, cron, and background task metrics with lock-free counters
+// and exposes Prometheus text format.
 type MetricsRegistry struct {
-	mu          sync.RWMutex
-	httpStats   map[httpMetricKey]*httpMetricStat
+	httpStats   sync.Map // httpMetricKey -> *httpMetricStat
 	cacheHits   atomic.Uint64
 	cacheMisses atomic.Uint64
-	cronMu      sync.Mutex
-	cronRuns    map[string]*cronStat
+	cronRuns    sync.Map // string -> *cronStat
+	bgEnqueued  atomic.Uint64
+	bgCompleted atomic.Uint64
+	bgErrors    atomic.Uint64
+	bgDropped   atomic.Uint64
 }
 
 type cronStat struct {
-	runs   uint64
-	errors uint64
+	runs   atomic.Uint64
+	errors atomic.Uint64
 }
 
 // DefaultMetrics is the process-wide metrics registry used by welsip runtime and HTTP adapters.
@@ -41,27 +44,26 @@ var DefaultMetrics = NewMetricsRegistry()
 
 // NewMetricsRegistry constructs an empty MetricsRegistry.
 func NewMetricsRegistry() *MetricsRegistry {
-	return &MetricsRegistry{
-		httpStats: make(map[httpMetricKey]*httpMetricStat),
-		cronRuns:  make(map[string]*cronStat),
-	}
+	return &MetricsRegistry{}
 }
 
-// ObserveHTTP records a completed HTTP request with method, route pattern, status, and duration.
+// ObserveHTTP records a completed HTTP request with method, route pattern, status, and duration without global locks.
 func (m *MetricsRegistry) ObserveHTTP(method, path string, status int, dur time.Duration) {
 	if m == nil {
 		return
 	}
 	k := httpMetricKey{method: method, path: path, status: status}
-	m.mu.Lock()
-	st, ok := m.httpStats[k]
-	if !ok {
-		st = &httpMetricStat{}
-		m.httpStats[k] = st
+	var st *httpMetricStat
+	if raw, ok := m.httpStats.Load(k); ok {
+		st = raw.(*httpMetricStat)
+	} else {
+		raw, _ = m.httpStats.LoadOrStore(k, &httpMetricStat{})
+		st = raw.(*httpMetricStat)
 	}
-	st.count++
-	st.durationMs += float64(dur.Microseconds()) / 1000.0
-	m.mu.Unlock()
+	st.count.Add(1)
+	if us := dur.Microseconds(); us > 0 {
+		st.durationUs.Add(uint64(us))
+	}
 }
 
 // IncCache increments cache hit or miss counters.
@@ -81,76 +83,123 @@ func (m *MetricsRegistry) IncCron(worker string, failed bool) {
 	if m == nil {
 		return
 	}
-	m.cronMu.Lock()
-	st, ok := m.cronRuns[worker]
-	if !ok {
-		st = &cronStat{}
-		m.cronRuns[worker] = st
+	var st *cronStat
+	if raw, ok := m.cronRuns.Load(worker); ok {
+		st = raw.(*cronStat)
+	} else {
+		raw, _ = m.cronRuns.LoadOrStore(worker, &cronStat{})
+		st = raw.(*cronStat)
 	}
-	st.runs++
+	st.runs.Add(1)
 	if failed {
-		st.errors++
+		st.errors.Add(1)
 	}
-	m.cronMu.Unlock()
+}
+
+// IncBackground records background pool activity (enqueued, completed/failed, dropped).
+func (m *MetricsRegistry) IncBackground(enqueued, failed, dropped bool) {
+	if m == nil {
+		return
+	}
+	if enqueued {
+		m.bgEnqueued.Add(1)
+		return
+	}
+	if dropped {
+		m.bgDropped.Add(1)
+		return
+	}
+	if failed {
+		m.bgErrors.Add(1)
+		return
+	}
+	m.bgCompleted.Add(1)
 }
 
 // RenderPrometheus formats all metrics using Prometheus text exposition format 0.0.4.
 func (m *MetricsRegistry) RenderPrometheus() string {
 	var b strings.Builder
 
-	m.mu.RLock()
-	keys := make([]httpMetricKey, 0, len(m.httpStats))
-	for k := range m.httpStats {
-		keys = append(keys, k)
+	type httpSnapshot struct {
+		key   httpMetricKey
+		count uint64
+		durMs float64
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].path != keys[j].path {
-			return keys[i].path < keys[j].path
-		}
-		if keys[i].method != keys[j].method {
-			return keys[i].method < keys[j].method
-		}
-		return keys[i].status < keys[j].status
+	var httpRows []httpSnapshot
+	m.httpStats.Range(func(k, v any) bool {
+		mk := k.(httpMetricKey)
+		st := v.(*httpMetricStat)
+		httpRows = append(httpRows, httpSnapshot{
+			key:   mk,
+			count: st.count.Load(),
+			durMs: float64(st.durationUs.Load()) / 1000.0,
+		})
+		return true
 	})
-	if len(keys) > 0 {
+	sort.Slice(httpRows, func(i, j int) bool {
+		if httpRows[i].key.path != httpRows[j].key.path {
+			return httpRows[i].key.path < httpRows[j].key.path
+		}
+		if httpRows[i].key.method != httpRows[j].key.method {
+			return httpRows[i].key.method < httpRows[j].key.method
+		}
+		return httpRows[i].key.status < httpRows[j].key.status
+	})
+	if len(httpRows) > 0 {
 		b.WriteString("# HELP welsip_http_requests_total Total HTTP requests handled.\n")
 		b.WriteString("# TYPE welsip_http_requests_total counter\n")
-		for _, k := range keys {
-			st := m.httpStats[k]
+		for _, r := range httpRows {
 			b.WriteString(fmt.Sprintf("welsip_http_requests_total{method=%q,path=%q,status=\"%d\"} %d\n",
-				k.method, k.path, k.status, st.count))
+				r.key.method, r.key.path, r.key.status, r.count))
 		}
 		b.WriteString("# HELP welsip_http_request_duration_ms_sum Total HTTP request duration in milliseconds.\n")
 		b.WriteString("# TYPE welsip_http_request_duration_ms_sum counter\n")
-		for _, k := range keys {
-			st := m.httpStats[k]
+		for _, r := range httpRows {
 			b.WriteString(fmt.Sprintf("welsip_http_request_duration_ms_sum{method=%q,path=%q,status=\"%d\"} %.3f\n",
-				k.method, k.path, k.status, st.durationMs))
+				r.key.method, r.key.path, r.key.status, r.durMs))
 		}
 	}
-	m.mu.RUnlock()
 
 	b.WriteString("# HELP welsip_cache_requests_total Total cache lookups by result.\n")
 	b.WriteString("# TYPE welsip_cache_requests_total counter\n")
 	b.WriteString(fmt.Sprintf("welsip_cache_requests_total{result=\"hit\"} %d\n", m.cacheHits.Load()))
 	b.WriteString(fmt.Sprintf("welsip_cache_requests_total{result=\"miss\"} %d\n", m.cacheMisses.Load()))
 
-	m.cronMu.Lock()
-	var workers []string
-	for w := range m.cronRuns {
-		workers = append(workers, w)
+	type cronSnapshot struct {
+		worker string
+		runs   uint64
+		errors uint64
 	}
-	sort.Strings(workers)
-	if len(workers) > 0 {
+	var cronRows []cronSnapshot
+	m.cronRuns.Range(func(k, v any) bool {
+		st := v.(*cronStat)
+		cronRows = append(cronRows, cronSnapshot{
+			worker: k.(string),
+			runs:   st.runs.Load(),
+			errors: st.errors.Load(),
+		})
+		return true
+	})
+	sort.Slice(cronRows, func(i, j int) bool {
+		return cronRows[i].worker < cronRows[j].worker
+	})
+	if len(cronRows) > 0 {
 		b.WriteString("# HELP welsip_cron_runs_total Total cron executions by worker.\n")
 		b.WriteString("# TYPE welsip_cron_runs_total counter\n")
-		for _, w := range workers {
-			st := m.cronRuns[w]
-			b.WriteString(fmt.Sprintf("welsip_cron_runs_total{worker=%q,status=\"ok\"} %d\n", w, st.runs-st.errors))
-			b.WriteString(fmt.Sprintf("welsip_cron_runs_total{worker=%q,status=\"error\"} %d\n", w, st.errors))
+		for _, c := range cronRows {
+			b.WriteString(fmt.Sprintf("welsip_cron_runs_total{worker=%q,status=\"ok\"} %d\n", c.worker, c.runs-c.errors))
+			b.WriteString(fmt.Sprintf("welsip_cron_runs_total{worker=%q,status=\"error\"} %d\n", c.worker, c.errors))
 		}
 	}
-	m.cronMu.Unlock()
+
+	if m.bgEnqueued.Load() > 0 || m.bgDropped.Load() > 0 {
+		b.WriteString("# HELP welsip_background_tasks_total Total background pool tasks by outcome.\n")
+		b.WriteString("# TYPE welsip_background_tasks_total counter\n")
+		b.WriteString(fmt.Sprintf("welsip_background_tasks_total{status=\"enqueued\"} %d\n", m.bgEnqueued.Load()))
+		b.WriteString(fmt.Sprintf("welsip_background_tasks_total{status=\"ok\"} %d\n", m.bgCompleted.Load()))
+		b.WriteString(fmt.Sprintf("welsip_background_tasks_total{status=\"error\"} %d\n", m.bgErrors.Load()))
+		b.WriteString(fmt.Sprintf("welsip_background_tasks_total{status=\"dropped\"} %d\n", m.bgDropped.Load()))
+	}
 
 	return b.String()
 }

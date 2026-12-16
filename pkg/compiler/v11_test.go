@@ -305,8 +305,8 @@ func TestAllV11ProductionFeatures(t *testing.T) {
 		t.Fatalf("expected 400 validation error, got %d: %s", wVal.Code, wVal.Body.String())
 	}
 	var valBody struct {
-		OK     bool              ` + "`" + `json:"ok"` + "`" + `
-		Fields map[string]string ` + "`" + `json:"fields"` + "`" + `
+		OK     bool              `+"`"+`json:"ok"`+"`"+`
+		Fields map[string]string `+"`"+`json:"fields"`+"`"+`
 	}
 	_ = json.Unmarshal(wVal.Body.Bytes(), &valBody)
 	if valBody.OK || len(valBody.Fields) != 2 || valBody.Fields["nonce"] == "" || valBody.Fields["body"] == "" {
@@ -355,7 +355,7 @@ func TestAllV11ProductionFeatures(t *testing.T) {
 	}
 
 	// 2g2. Multi-field DomainError.WithFields (409) from separate IP
-	reqDup := httptest.NewRequest(http.MethodPost, "/guilds/g-1/messages", strings.NewReader(` + "`" + `{"nonce":"dup-conflict","body":"hello"}` + "`" + `))
+	reqDup := httptest.NewRequest(http.MethodPost, "/guilds/g-1/messages", strings.NewReader(`+"`"+`{"nonce":"dup-conflict","body":"hello"}`+"`"+`))
 	reqDup.RemoteAddr = "203.0.113.77:5000"
 	reqDup.Header.Set("Authorization", "Bearer "+welsiprt.SignToken("secret", welsiprt.Claims{Subject: "usr-100"}))
 	wDup := httptest.NewRecorder()

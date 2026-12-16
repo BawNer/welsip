@@ -15,6 +15,16 @@ type OrderItem struct {
 	Price int64  `json:"price"`
 }
 
+func (v OrderItem) AppendJSON(dst []byte) []byte {
+	dst = append(dst, "{\"sku\":"...)
+	dst = welsiprt.AppendJSONString(dst, v.SKU)
+	dst = append(dst, ",\"qty\":"...)
+	dst = welsiprt.AppendJSONInt(dst, int64(v.Qty))
+	dst = append(dst, ",\"price\":"...)
+	dst = welsiprt.AppendJSONInt(dst, v.Price)
+	return append(dst, '}')
+}
+
 //line domain/order.wsp:7
 type Order struct {
 	ID        string      `json:"id"`
@@ -23,6 +33,33 @@ type Order struct {
 	Total     int64       `json:"total"`
 	Status    string      `json:"status"`
 	CreatedAt time.Time   `json:"created_at"`
+}
+
+func (v Order) AppendJSON(dst []byte) []byte {
+	dst = append(dst, "{\"id\":"...)
+	dst = welsiprt.AppendJSONString(dst, v.ID)
+	dst = append(dst, ",\"user_id\":"...)
+	dst = welsiprt.AppendJSONString(dst, v.UserID)
+	dst = append(dst, ",\"items\":"...)
+	if v.Items == nil {
+		dst = append(dst, "null"...)
+	} else {
+		dst = append(dst, '[')
+		for _i, _el := range v.Items {
+			if _i > 0 {
+				dst = append(dst, ',')
+			}
+			dst = _el.AppendJSON(dst)
+		}
+		dst = append(dst, ']')
+	}
+	dst = append(dst, ",\"total\":"...)
+	dst = welsiprt.AppendJSONInt(dst, v.Total)
+	dst = append(dst, ",\"status\":"...)
+	dst = welsiprt.AppendJSONString(dst, v.Status)
+	dst = append(dst, ",\"created_at\":"...)
+	dst = welsiprt.AppendJSONAny(dst, v.CreatedAt)
+	return append(dst, '}')
 }
 
 var (

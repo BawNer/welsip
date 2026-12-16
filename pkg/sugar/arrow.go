@@ -113,6 +113,24 @@ func desugarSliceChains(src string, env *TypeEnv) (string, error) {
 				break
 			}
 
+			// Check for immediate chained `.reduce(init, (acc, y) => expr)` to fuse without intermediate slice alloc
+			if initExpr, accParam, itemParam, redBody, redEnd, fused := tryParseChainedReduce(src, finalEnd); fused {
+				accVar := fmt.Sprintf("_frAcc%d", counter)
+				hoisted.WriteString(fmt.Sprintf("%s%s := %s\n", indent, accVar, initExpr))
+				hoisted.WriteString(fmt.Sprintf("%sfor _, %s := range %s {\n", indent, params[0], recvExpr))
+				hoisted.WriteString(fmt.Sprintf("%s\tif %s {\n", indent, body))
+				if itemParam != params[0] {
+					hoisted.WriteString(fmt.Sprintf("%s\t\t%s := %s\n%s\t\t_ = %s\n", indent, itemParam, params[0], indent, itemParam))
+				}
+				hoisted.WriteString(fmt.Sprintf("%s\t\t%s := %s\n%s\t\t_ = %s\n", indent, accParam, accVar, indent, accParam))
+				hoisted.WriteString(fmt.Sprintf("%s\t\t%s = %s\n", indent, accVar, redBody))
+				hoisted.WriteString(fmt.Sprintf("%s\t}\n", indent))
+				hoisted.WriteString(fmt.Sprintf("%s}\n", indent))
+				resultVar = accVar
+				finalEnd = redEnd
+				break
+			}
+
 			sVar := fmt.Sprintf("_fSrc%d", counter)
 			outVar := fmt.Sprintf("_fOut%d", counter)
 			hoisted.WriteString(fmt.Sprintf("%s%s := %s\n", indent, sVar, recvExpr))
@@ -230,6 +248,36 @@ func tryParseChainedMap(src string, pos int, recvExpr string, env *TypeEnv, loca
 		return "", "", "", 0, false
 	}
 	return outType, params[0], arrowBody, closeParen + 1, true
+}
+
+func tryParseChainedReduce(src string, pos int) (initExpr, accParam, itemParam, body string, endPos int, ok bool) {
+	i := pos
+	for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
+		i++
+	}
+	if !strings.HasPrefix(src[i:], ".reduce") {
+		return "", "", "", "", 0, false
+	}
+	j := i + len(".reduce")
+	for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
+		j++
+	}
+	if j >= len(src) || src[j] != '(' {
+		return "", "", "", "", 0, false
+	}
+	closeParen, okP := findMatchingDelim(src, j)
+	if !okP {
+		return "", "", "", "", 0, false
+	}
+	args := splitTopLevelArgs(src[j+1 : closeParen])
+	if len(args) != 2 {
+		return "", "", "", "", 0, false
+	}
+	params, arrowBody, okA := parseArrow(args[1])
+	if !okA || len(params) != 2 {
+		return "", "", "", "", 0, false
+	}
+	return args[0], params[0], params[1], arrowBody, closeParen + 1, true
 }
 
 func findNextSliceMethod(src string) (int, string) {

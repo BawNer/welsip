@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -96,15 +97,17 @@ type ResponseMeta struct {
 type responseMetaCtxKey struct{}
 type requestStateCtxKey struct{}
 
-// RequestState bundles per-request metadata (ResponseMeta, request info, and authenticated Claims) into a single
-// context value so generated HTTP handlers perform only one context.WithValue allocation per request.
+// RequestState bundles per-request metadata (ResponseMeta, request info, after-hooks, and authenticated Claims)
+// into a single context value so generated HTTP handlers perform only one context.WithValue allocation per request.
 type RequestState struct {
 	Meta           *ResponseMeta
 	meta           ResponseMeta
 	req            *http.Request
 	trustedProxies []netip.Prefix
-	mu             sync.RWMutex
-	claims         *Claims
+	bgPool         *BackgroundPool
+	claims         atomic.Pointer[Claims]
+	afterHooks     []func(context.Context) error
+	hasAfter       atomic.Bool
 }
 
 // NewRequestState creates a RequestState initialized with a fresh embedded ResponseMeta.
@@ -119,6 +122,59 @@ func NewRequestStateForRequest(r *http.Request, trustedProxies []netip.Prefix) *
 	rs := &RequestState{req: r, trustedProxies: trustedProxies}
 	rs.Meta = &rs.meta
 	return rs
+}
+
+// NewRequestStateForConfig creates a RequestState bound to r, trustedProxies, and bgPool.
+func NewRequestStateForConfig(r *http.Request, trustedProxies []netip.Prefix, bgPool *BackgroundPool) *RequestState {
+	rs := &RequestState{req: r, trustedProxies: trustedProxies, bgPool: bgPool}
+	rs.Meta = &rs.meta
+	return rs
+}
+
+// BackgroundPoolFromCtx returns the request's configured BackgroundPool or DefaultBackgroundPool().
+func BackgroundPoolFromCtx(ctx context.Context) *BackgroundPool {
+	if rs, ok := RequestStateFromCtx(ctx); ok && rs.bgPool != nil {
+		return rs.bgPool
+	}
+	return DefaultBackgroundPool()
+}
+
+// After schedules fn to run asynchronously after the HTTP response is written on success.
+// If RequestState is absent from ctx (e.g. unit tests without HTTP), fn is submitted immediately to DefaultBackgroundPool.
+func After(ctx context.Context, fn func(context.Context) error) {
+	if fn == nil {
+		return
+	}
+	if rs, ok := RequestStateFromCtx(ctx); ok {
+		rs.meta.mu.Lock()
+		rs.afterHooks = append(rs.afterHooks, fn)
+		rs.hasAfter.Store(true)
+		rs.meta.mu.Unlock()
+		return
+	}
+	DefaultBackgroundPool().Submit(ctx, "after", fn)
+}
+
+// RunAfterHooks dispatches any deferred After callbacks to the configured BackgroundPool.
+// It performs a single atomic load and returns immediately when no callbacks were registered.
+func (rs *RequestState) RunAfterHooks(ctx context.Context, name string) {
+	if rs == nil || !rs.hasAfter.Load() {
+		return
+	}
+	rs.meta.mu.Lock()
+	hooks := rs.afterHooks
+	rs.afterHooks = nil
+	rs.meta.mu.Unlock()
+	if len(hooks) == 0 {
+		return
+	}
+	pool := rs.bgPool
+	if pool == nil {
+		pool = DefaultBackgroundPool()
+	}
+	for _, fn := range hooks {
+		pool.Submit(ctx, "after:"+name, fn)
+	}
 }
 
 // WithRequestState attaches rs to ctx.
@@ -207,25 +263,20 @@ func RequestHeader(ctx context.Context, key string) string {
 	return rs.req.Header.Get(key)
 }
 
-// SetClaims stores authenticated caller Claims on rs.
+// SetClaims stores authenticated caller Claims atomically (lock-free).
 func (rs *RequestState) SetClaims(c *Claims) {
 	if rs == nil {
 		return
 	}
-	rs.mu.Lock()
-	rs.claims = c
-	rs.mu.Unlock()
+	rs.claims.Store(c)
 }
 
-// Claims retrieves the authenticated caller Claims stored on rs.
+// Claims retrieves the authenticated caller Claims stored on rs atomically (lock-free).
 func (rs *RequestState) Claims() *Claims {
 	if rs == nil {
 		return nil
 	}
-	rs.mu.RLock()
-	c := rs.claims
-	rs.mu.RUnlock()
-	return c
+	return rs.claims.Load()
 }
 
 // NewResponseMeta constructs an empty ResponseMeta.

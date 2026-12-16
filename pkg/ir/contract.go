@@ -271,6 +271,12 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 	default:
 		return nil, fmt.Errorf("%s:%d: invalid <route> response %q (expected json or stream)", file, blk.TagLine, response)
 	}
+	meta := strings.ToLower(strings.TrimSpace(blk.Attrs["meta"]))
+	switch meta {
+	case "", "auto", "none", "always":
+	default:
+		return nil, fmt.Errorf("%s:%d: invalid <route> meta %q (expected auto, none, or always)", file, blk.TagLine, meta)
+	}
 	allowEmptyBody := false
 	if rawAEB := strings.TrimSpace(blk.Attrs["allowEmptyBody"]); rawAEB != "" {
 		bVal, err := strconv.ParseBool(rawAEB)
@@ -290,6 +296,7 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 		MaxMemory:      maxMemory,
 		MaxBody:        maxBody,
 		Response:       response,
+		Meta:           meta,
 		AllowEmptyBody: allowEmptyBody,
 		Line:           blk.TagLine,
 	}, nil
@@ -308,13 +315,21 @@ func ParseCron(file string, blk sfc.Block) (*CronDef, error) {
 	return &CronDef{Every: every, Line: blk.TagLine}, nil
 }
 
-// ParseSubscribe parses a <subscribe topic="order.created" /> block.
+// ParseSubscribe parses a <subscribe topic="order.created" async="true" /> block.
 func ParseSubscribe(file string, blk sfc.Block) (*SubscribeDef, error) {
 	topic := strings.TrimSpace(blk.Attrs["topic"])
 	if topic == "" {
 		return nil, fmt.Errorf("%s:%d: <subscribe> requires topic attribute", file, blk.TagLine)
 	}
-	return &SubscribeDef{Topic: topic, Line: blk.TagLine}, nil
+	asyncMode := false
+	if rawAsync := strings.TrimSpace(blk.Attrs["async"]); rawAsync != "" {
+		v, err := strconv.ParseBool(rawAsync)
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: invalid <subscribe> async %q (expected true or false)", file, blk.TagLine, rawAsync)
+		}
+		asyncMode = v
+	}
+	return &SubscribeDef{Topic: topic, Async: asyncMode, Line: blk.TagLine}, nil
 }
 
 // ParseRPC parses an <rpc service="OrdersService" method="CreateOrder" /> block.

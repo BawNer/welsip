@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/mail"
 	"net/netip"
 	"reflect"
 	"sort"
@@ -111,22 +110,99 @@ func NewValidationIssues(issues []ValidationIssue) *ValidationError {
 	}
 }
 
-// IsValidEmail checks whether s is a clean email address without display names or surrounding whitespace.
+// IsValidEmail checks whether s is a clean email address without display names or surrounding whitespace,
+// allocating zero heap memory.
 func IsValidEmail(s string) bool {
-	if s == "" || strings.TrimSpace(s) != s {
+	if len(s) < 3 || len(s) > 254 {
 		return false
 	}
-	addr, err := mail.ParseAddress(s)
-	if err != nil || addr.Address != s {
+	at := -1
+	for i := 0; i < len(s); i++ {
+		if s[i] == '@' {
+			if at >= 0 {
+				return false
+			}
+			at = i
+		}
+	}
+	if at <= 0 || at >= len(s)-1 {
 		return false
 	}
-	at := strings.LastIndexByte(addr.Address, '@')
-	if at <= 0 || at >= len(addr.Address)-1 {
+
+	local := s[:at]
+	if len(local) > 64 || local[0] == '.' || local[len(local)-1] == '.' {
 		return false
 	}
-	domain := addr.Address[at+1:]
-	dot := strings.IndexByte(domain, '.')
-	return dot > 0 && dot < len(domain)-1 && !strings.HasSuffix(domain, ".")
+	prevDot := false
+	for i := 0; i < len(local); i++ {
+		c := local[i]
+		if c == '.' {
+			if prevDot {
+				return false
+			}
+			prevDot = true
+			continue
+		}
+		prevDot = false
+		if !isEmailLocalByte(c) {
+			return false
+		}
+	}
+
+	domain := s[at+1:]
+	if len(domain) < 3 || len(domain) > 253 || domain[0] == '.' || domain[len(domain)-1] == '.' {
+		return false
+	}
+	dotCount := 0
+	labelStart := 0
+	for i := 0; i <= len(domain); i++ {
+		if i < len(domain) && domain[i] != '.' {
+			c := domain[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+			continue
+		}
+		labelLen := i - labelStart
+		if labelLen < 1 || labelLen > 63 {
+			return false
+		}
+		if domain[labelStart] == '-' || domain[i-1] == '-' {
+			return false
+		}
+		if i < len(domain) {
+			dotCount++
+		} else {
+			// TLD must be >= 2 bytes and alphabetic (or punycode xn--...)
+			if labelLen < 2 {
+				return false
+			}
+			tld := domain[labelStart:i]
+			hasLetter := false
+			for j := 0; j < len(tld); j++ {
+				c := tld[j]
+				if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+					hasLetter = true
+				}
+			}
+			if !hasLetter {
+				return false
+			}
+		}
+		labelStart = i + 1
+	}
+	return dotCount > 0
+}
+
+func isEmailLocalByte(c byte) bool {
+	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+		return true
+	}
+	switch c {
+	case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '/', '=', '?', '^', '_', '`', '{', '|', '}', '~':
+		return true
+	}
+	return false
 }
 
 // ErrorWriter formats and writes an HTTP error response.
@@ -147,6 +223,7 @@ type HTTPMuxConfig struct {
 	MaxMultipartBytes     int64
 	PathParamError        PathParamErrorFunc
 	JSONFallback          bool
+	BackgroundPool        *BackgroundPool
 }
 
 type errorEnvelope struct {
@@ -157,11 +234,21 @@ type errorEnvelope struct {
 	Message string            `json:"message"`
 }
 
-// WriteJSON serializes v as JSON with the given HTTP status code.
+// WriteJSON serializes v as JSON with the given HTTP status code, using zero-reflection
+// JSONAppender + pooled byte buffers when implemented by v.
 func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if v == nil || status == http.StatusNoContent {
+		return
+	}
+	if app, ok := v.(JSONAppender); ok {
+		bp := acquireJSONBuf()
+		buf := app.AppendJSON((*bp)[:0])
+		buf = append(buf, '\n')
+		_, _ = w.Write(buf)
+		*bp = buf
+		releaseJSONBuf(bp)
 		return
 	}
 	_ = json.NewEncoder(w).Encode(v)

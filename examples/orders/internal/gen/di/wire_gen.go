@@ -17,6 +17,7 @@ import (
 	uc_orders_list "orders/internal/gen/usecase/orders_list"
 	uc_orders_on_created "orders/internal/gen/usecase/orders_on_created"
 	"strings"
+	"time"
 )
 
 type extraRoute struct {
@@ -41,6 +42,7 @@ type appOptions struct {
 	maxMultipartBytes        int64
 	pathParamError           welsiprt.PathParamErrorFunc
 	jsonFallback             bool
+	backgroundPool           *welsiprt.BackgroundPool
 	provOrdersRepo           ports.OrdersRepo
 	provTxManager            welsiprt.TxManager
 	provCacheStore           welsiprt.CacheStore
@@ -159,6 +161,12 @@ func WithJSONFallback() AppOption {
 	}
 }
 
+func WithBackgroundPool(p *welsiprt.BackgroundPool) AppOption {
+	return func(o *appOptions) {
+		o.backgroundPool = p
+	}
+}
+
 func WithOrdersRepo(v ports.OrdersRepo) AppOption {
 	return func(o *appOptions) { o.provOrdersRepo = v }
 }
@@ -191,6 +199,10 @@ func BuildApp(opts ...AppOption) *App {
 		if opt != nil {
 			opt(cfg)
 		}
+	}
+	bgPool := cfg.backgroundPool
+	if bgPool == nil {
+		bgPool = welsiprt.NewBackgroundPool(welsiprt.BackgroundPoolConfig{})
 	}
 	var ordersRepo ports.OrdersRepo
 	if cfg.provOrdersRepo != nil {
@@ -248,6 +260,7 @@ func BuildApp(opts ...AppOption) *App {
 		MaxMultipartBytes:     cfg.maxMultipartBytes,
 		PathParamError:        cfg.pathParamError,
 		JSONFallback:          cfg.jsonFallback,
+		BackgroundPool:        bgPool,
 	}
 	_ = httpCfg
 	rootMux := http.NewServeMux()
@@ -296,6 +309,12 @@ func BuildApp(opts ...AppOption) *App {
 	return &App{
 		Handler: finalHandler,
 		StartWorkers: func(ctx context.Context) {
+			if mc, ok := cacheStore.(*welsiprt.MemoryCache); ok {
+				mc.StartCleanup(ctx, time.Minute)
+			}
+			if rls, ok := cfg.rateLimitStore.(*welsiprt.MemoryRateLimitStore); ok {
+				rls.StartCleanup(ctx, time.Minute)
+			}
 		},
 		Close: func(ctx context.Context) error {
 			var firstErr error
@@ -303,6 +322,9 @@ func BuildApp(opts ...AppOption) *App {
 				if err := cfg.shutdownHooks[i](ctx); err != nil && firstErr == nil {
 					firstErr = err
 				}
+			}
+			if err := bgPool.Shutdown(ctx); err != nil && firstErr == nil {
+				firstErr = err
 			}
 			return firstErr
 		},

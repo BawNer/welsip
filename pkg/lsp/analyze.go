@@ -189,7 +189,7 @@ func HoverAt(content string, line, col int) *Hover {
 		"@retry":     "**@retry(3)** — Retries transient errors with exponential backoff.",
 		"inject":     "**inject[T]()** — Compile-time DI macro that wires port `T` into the UseCase struct and constructor.",
 		"await.all":  "**await.all(c1, c2)?** — Runs calls concurrently via `welsiprt.NewGroup(ctx)` and cancels on first error.",
-		"welsip.Map":   "**welsip.Map[Target](src)** — Compile-time zero-reflection struct mapper.",
+		"welsip.Map": "**welsip.Map[Target](src)** — Compile-time zero-reflection struct mapper.",
 		"<route>":    "**<route>** — Declares HTTP method, path, status, optional `auth`, and `rateLimit`.",
 		"<contract>": "**<contract>** — Declares validated `input` and `output` DTO structs.",
 		"<store>":    "**<store>** — Generates a `ports.*` interface and thread-safe `memstore` adapter.",

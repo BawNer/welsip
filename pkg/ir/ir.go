@@ -141,6 +141,7 @@ type Route struct {
 	MaxMemory      string
 	MaxBody        string
 	Response       string
+	Meta           string // "", "auto", "none", "always"
 	AllowEmptyBody bool
 	Line           int
 }
@@ -151,9 +152,10 @@ type CronDef struct {
 	Line  int
 }
 
-// SubscribeDef represents <subscribe topic="order.created" />.
+// SubscribeDef represents <subscribe topic="order.created" async="true" />.
 type SubscribeDef struct {
 	Topic string
+	Async bool
 	Line  int
 }
 
