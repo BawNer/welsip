@@ -14,7 +14,10 @@ my-service/
 ├── domain/                       # Pure business entities, DomainErrors, <domain> invariants
 │   ├── order.wsp
 │   └── user.wsp
-├── features/                     # Strictly grouped by bounded context (1 action = 1 file)
+├── components/                   # Reusable, transport-agnostic I/O steps (no <route>, DAG-checked)
+│   └── orders/
+│       └── quote_shipping.wsp   # ports.OrdersQuoteShippingComponent
+├── features/                     # Strictly grouped by bounded context (1 entrypoint = 1 file)
 │   ├── orders/
 │   │   ├── create.wsp           # POST   /api/v1/orders
 │   │   ├── get.wsp              # GET    /api/v1/orders/{id}
@@ -40,6 +43,9 @@ my-prod-service/
 ├── domain/                       # Pure business entities, DomainErrors, domain invariants (.wsp)
 │   ├── guild.wsp
 │   └── message.wsp
+├── components/                   # Reusable domain steps with I/O, @tx/@cache, auto-validation (.wsp)
+│   └── permissions/
+│       └── check_guild_access.wsp
 ├── features/                     # Bounded-context feature slices (.wsp)
 │   ├── messages/
 │   │   ├── create.wsp
@@ -70,20 +76,26 @@ flowchart LR
     HTTP["adapters/httpstd + rpc + internal/httpx"] --> Ports["ports (interfaces & validated DTOs)"]
     WS["internal/adapters/ws (di.WithRoute)"] --> Ports
     DB["internal/adapters/postgres, redis (di.With...)"] --> Ports
-    UseCase["internal/gen/usecase (<usecase>)"] --> Ports
-    UseCase --> Domain["internal/gen/domain (<entity>, <errors>, <domain>)"]
+    UseCase["internal/gen/usecase (features/)"] --> Ports
+    UseCase --> Comp["internal/gen/components (components/ DAG)"]
+    Comp --> Ports
+    Comp --> Domain["internal/gen/domain (domain/)"]
+    UseCase --> Domain
     Ports --> Domain
 ```
 
 | Layer / Directory | Owns | Forbidden Here |
 | :--- | :--- | :--- |
 | `domain/*.wsp` | Entities, domain errors (`@http`), pure domain rules/formulas | `net/http`, `database/sql`, `pgx`, adapters, I/O |
-| `features/<context>/*.wsp` | Route/RPC/Cron/Subscribe metadata, `<contract>`, thin orchestration in `<usecase>` | Direct SQL, HTTP response formatting, raw DB drivers |
+| `components/<context>/*.wsp` | Reusable I/O steps, policy checks, shared multi-step workflows (`ports.*Component`) | `<route>`, `<rpc>`, `<cron>`, `<subscribe>`, `@from(...)`, injecting features, cycles |
+| `features/<context>/*.wsp` | Route/RPC/Cron/Subscribe metadata, `<contract>`, thin orchestration in `<usecase>` | Direct SQL, HTTP response formatting, raw DB drivers, injecting another feature |
 | `internal/ports/` | Narrow repository / gateway interfaces for `external: true` ports | Concrete `*pgxpool.Pool`, `*redis.Client`, HTTP types |
 | `internal/adapters/*` | `pgx`/`sqlc`, Redis `RateLimitStore`/`CacheStore`, S3, WebSockets, webhooks | Business invariants or importing `internal/gen/usecase/*` |
 | `internal/httpx/` | `welsiprt.ErrorWriter`, `AuthErrorHandler`, `Authenticator`, `Authorizer`, custom middlewares | Domain mutations or DB queries (except thin auth/role lookups behind interfaces) |
-| `internal/gen/` | Generated Go code (`domain`, `ports`, `mocks`, `usecase`, `adapters`, `di`) | **Never hand-edited** (`welsipc` owns every file under `outDir`) |
+| `internal/gen/` | Generated Go code (`domain`, `ports`, `mocks`, `components`, `usecase`, `adapters`, `di`) | **Never hand-edited** (`welsipc` owns every file under `outDir`) |
 | `cmd/api/main.go` | Opening pools, instantiating adapters, calling `di.BuildApp(di.With...)`, graceful shutdown | Business logic |
+
+> **Using Components Properly:** See [Application Components Guide](COMPONENTS.md) for the full decision matrix, composition patterns (`feature -> component A -> component B`), auto-validation rules, and anti-patterns.
 
 ---
 
@@ -106,7 +118,7 @@ Notice that `welsipc` derives Go type and package names from the relative path (
    - Good: `features/orders/create.wsp`, `features/orders/on_created.wsp`
    - Bad: `features/http/post_order.wsp`, `features/handlers/...`, `features/cron/...`
 2. **Keep `<usecase>` thin.**
-   A `<usecase>` should read like a short script of steps: authorize / check invariants → load → call `domain.*` → persist via `inject[...]` → set cookies/status/events → return DTO. Put complex calculations, state transitions, and branching rules inside `domain/*.wsp` (and push >150-line usecases into smaller domain functions or separate features).
+   A `<usecase>` should read like a short script of steps: authorize / check invariants → load → call `domain.*` or `ports.*Component` → persist via `inject[...]` → set cookies/status/events → return DTO. Put pure rules in `domain/*.wsp` and reusable I/O steps (>150-line features or shared workflows) in `components/<context>/<name>.wsp`.
 3. **Avoid God ports & God bridges.**
    Split interfaces by capability (`MessagesRepo`, `GuildMemberships`, `MediaStorage`) instead of one `AppService` interface with 40 methods.
 4. **Never leak DB or HTTP types into `<contract>` or `<domain>`.**
@@ -126,6 +138,8 @@ Notice that `welsipc` derives Go type and package names from the relative path (
 - **`welsip lint`** (run in CI):
   - `duplicate-route` / `duplicate-rpc` — catches conflicting HTTP/RPC patterns
   - `feature-layout` — warns when a `.wsp` file sits directly in `features/` instead of `features/<context>/<action>.wsp`
+  - `component-layout` — warns when a `.wsp` file sits directly in `components/` instead of `components/<context>/<action>.wsp`
+  - `unused-component` — warns when a component in `components/` is never injected by any feature or component
   - `fat-usecase` — warns when `<usecase>` exceeds 150 logic lines
   - `unused-inject` — warns about unused `inject[T]()` dependencies
   - `path-param-validate` — warns when `@from("path.*")` lacks `@validate("required")`

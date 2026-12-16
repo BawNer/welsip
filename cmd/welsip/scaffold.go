@@ -194,7 +194,7 @@ func runInit(args []string) error {
 
 func runNew(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: welsip new <feature|domain|worker|sql> <name> [flags]")
+		return fmt.Errorf("usage: welsip new <feature|component|domain|worker|sql> <name> [flags]")
 	}
 	kind := args[0]
 	rest := args[1:]
@@ -202,6 +202,8 @@ func runNew(args []string) error {
 	switch kind {
 	case "feature":
 		return runNewFeature(rest)
+	case "component":
+		return runNewComponent(rest)
 	case "domain":
 		return runNewDomain(rest)
 	case "worker":
@@ -209,8 +211,61 @@ func runNew(args []string) error {
 	case "sql":
 		return runNewSQL(rest)
 	default:
-		return fmt.Errorf("unknown scaffold kind %q (expected feature, domain, worker, or sql)", kind)
+		return fmt.Errorf("unknown scaffold kind %q (expected feature, component, domain, worker, or sql)", kind)
 	}
+}
+
+func runNewComponent(args []string) error {
+	fs := flag.NewFlagSet("new component", flag.ContinueOnError)
+	dir := fs.String("dir", ".", "project root directory")
+	target, err := parseFlagsAndArg(fs, args)
+	if err != nil {
+		return err
+	}
+	if target == "" {
+		return fmt.Errorf("usage: welsip new component <context/name> [--dir .]")
+	}
+
+	cleanTarget, outPath, err := resolveSubdirOutPath(*dir, "components", target)
+	if err != nil {
+		return err
+	}
+
+	compPascal := ir.ToPascalCase(cleanTarget)
+	content := fmt.Sprintf(`<contract>
+  input {
+    ID string @validate("required")
+  }
+
+  output {
+    OK bool
+  }
+</contract>
+
+<usecase>
+  @trace("%s")
+  async func Execute(in Input) (Output, error) {
+    _ = in
+    return Output{OK: true}, nil
+  }
+</usecase>
+
+<test>
+  func Test%s(t *testing.T) {
+    comp := New()
+    out, err := comp.Execute(context.Background(), Input{ID: "demo"})
+    if err != nil || !out.OK {
+      t.Fatalf("unexpected out=%%+v err=%%v", out, err)
+    }
+  }
+</test>
+`, strings.ReplaceAll(cleanTarget, "/", "."), compPascal)
+
+	if err := writeNewFile(outPath, content, "component"); err != nil {
+		return err
+	}
+	fmt.Printf("Inject it from features or other components with:\n  dep := inject[ports.%sComponent]()\n", compPascal)
+	return nil
 }
 
 func runNewFeature(args []string) error {
@@ -403,6 +458,10 @@ func runNewSQL(args []string) error {
 }
 
 func resolveFeatureOutPath(dir, target string) (string, string, error) {
+	return resolveSubdirOutPath(dir, "features", target)
+}
+
+func resolveSubdirOutPath(dir, subdir, target string) (string, string, error) {
 	cleanTarget := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(target)), ".wsp")
 	if strings.HasPrefix(cleanTarget, "/") || strings.HasPrefix(cleanTarget, "..") {
 		return "", "", fmt.Errorf("invalid target path %q", target)
@@ -411,7 +470,7 @@ func resolveFeatureOutPath(dir, target string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	outPath := filepath.Join(absDir, "features", filepath.FromSlash(cleanTarget+".wsp"))
+	outPath := filepath.Join(absDir, subdir, filepath.FromSlash(cleanTarget+".wsp"))
 	return cleanTarget, outPath, nil
 }
 

@@ -15,11 +15,12 @@ import (
 	"github.com/BawNer/welsip/pkg/compiler"
 	"github.com/BawNer/welsip/pkg/dev"
 	"github.com/BawNer/welsip/pkg/fmtwsp"
+	"github.com/BawNer/welsip/pkg/ir"
 	"github.com/BawNer/welsip/pkg/lint"
 	"github.com/BawNer/welsip/runtime/welsiprt"
 )
 
-const version = "1.7.1"
+const version = "1.8.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -278,9 +279,21 @@ func runGraph(args []string) error {
 		}
 	}
 	fmt.Println("  [Ports & Adapters]")
-	for _, feat := range proj.Features {
-		for _, st := range feat.Stores {
-			fmt.Printf("    - port %s -> memstore (%s, key=%s) [%s]\n", st.Port, st.Entity, st.Key, feat.RelPath)
+	for _, unit := range append(append([]ir.Feature(nil), proj.Components...), proj.Features...) {
+		for _, st := range unit.Stores {
+			fmt.Printf("    - port %s -> memstore (%s, key=%s) [%s]\n", st.Port, st.Entity, st.Key, unit.RelPath)
+		}
+	}
+	if len(proj.Components) > 0 {
+		fmt.Println("  [Components]")
+		for _, comp := range proj.Components {
+			fmt.Printf("    - %s (%s)\n", comp.Name, comp.RelPath)
+			for _, dep := range comp.Injects {
+				fmt.Printf("        inject %s: %s\n", dep.VarName, dep.Type)
+			}
+			for _, dec := range comp.Decorators {
+				fmt.Printf("        decorator @%s(%s)\n", dec.Name, dec.Arg)
+			}
 		}
 	}
 	fmt.Println("  [Features / UseCases / Routes]")
@@ -421,7 +434,7 @@ Usage:
 
 Commands:
   init        Scaffold a new welsip project (welsip init <name> [--yes])
-  new         Scaffold feature, domain, worker, or sql (welsip new <kind> <name>)
+  new         Scaffold feature, component, domain, worker, or sql (welsip new <kind> <name>)
   build       Compile .wsp SFC files into Clean Architecture Go code
   test        Compile .wsp SFC files (including <test> & mocks) and run go test
   dev         Start incremental compiler + zero-downtime hot-reload proxy + DevTools UI

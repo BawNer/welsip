@@ -52,13 +52,13 @@ func Format(filePath, src string) (string, error) {
 	return strings.Join(outBlocks, "\n\n") + "\n", nil
 }
 
-// FormatDir walks domain/ and features/ in projectDir and formats all .wsp files.
+// FormatDir walks domain/, components/, and features/ in projectDir and formats all .wsp files.
 // When checkOnly is true, files are not modified and Unformatted lists out-of-format paths.
 func FormatDir(projectDir string, checkOnly bool) (Result, error) {
 	var res Result
 	var files []string
 
-	for _, sub := range []string{"domain", "features"} {
+	for _, sub := range []string{"domain", "components", "features"} {
 		root := filepath.Join(projectDir, sub)
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {

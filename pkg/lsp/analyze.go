@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -27,12 +28,25 @@ func AnalyzeDocument(uri, content string) []Diagnostic {
 	var diags []Diagnostic
 	proj := &ir.Project{}
 	df := ir.DomainFile{RelPath: fileName}
-	feat := ir.Feature{RelPath: fileName}
+	_, isComponentDoc := componentSubRel(fileName)
+	feat := ir.Feature{RelPath: fileName, IsComponent: isComponentDoc}
 	domainImps := map[string][]string{}
 	ucImps := map[string][]string{}
 	isDomainDoc := false
 
 	for _, blk := range doc.Blocks {
+		if isComponentDoc {
+			switch blk.Type {
+			case "route", "rpc", "cron", "subscribe", "entity", "errors", "domain":
+				diags = append(diags, Diagnostic{
+					Range:    lineRange(content, blk.TagLine),
+					Severity: 1,
+					Source:   "welsipc-arch",
+					Message:  fmt.Sprintf("<%s> block is not allowed in components/ (components are internal reusable units; define entrypoints in features/ and entities in domain/)", blk.Type),
+				})
+				continue
+			}
+		}
 		switch blk.Type {
 		case "entity":
 			isDomainDoc = true
@@ -78,6 +92,18 @@ func AnalyzeDocument(uri, content string) []Diagnostic {
 				diags = append(diags, diagFromError(fileName, content, err.Error()))
 				continue
 			}
+			if isComponentDoc {
+				for _, fld := range ct.Input {
+					if fld.From != "" {
+						diags = append(diags, Diagnostic{
+							Range:    lineRange(content, fld.Line),
+							Severity: 1,
+							Source:   "welsipc-arch",
+							Message:  fmt.Sprintf("@from(%q) is not allowed in components/ (components must be transport-agnostic)", fld.From),
+						})
+					}
+				}
+			}
 			feat.Contract = ct
 		case "store":
 			st, err := ir.ParseStore(fileName, blk)
@@ -107,7 +133,11 @@ func AnalyzeDocument(uri, content string) []Diagnostic {
 	if isDomainDoc {
 		proj.Domain = append(proj.Domain, df)
 	}
-	proj.Features = append(proj.Features, feat)
+	if isComponentDoc {
+		proj.Components = append(proj.Components, feat)
+	} else {
+		proj.Features = append(proj.Features, feat)
+	}
 
 	if archErr := compiler.CheckArchitecture(proj, domainImps, ucImps); archErr != nil {
 		line := findForbiddenImportLine(content, archErr.Error())

@@ -28,7 +28,7 @@ go install github.com/BawNer/welsip/cmd/welsip-ls@latest   # optional .wsp LSP s
 
 ```bash
 welsip init my-api                       # Interactive or scripted (--yes) project scaffold
-welsip new feature users/register        # Scaffold feature (+ domain, worker, sql)
+welsip new feature users/register        # Scaffold feature (+ component, domain, worker, sql)
 welsip fmt --dir examples/orders         # Format .wsp SFC files (--check for CI)
 welsip lint --dir examples/orders        # Check Clean Architecture, routes, style, and OpenAPI drift (--openapi)
 welsip doctor --dir examples/orders      # Inspect Go toolchain, LSP, config, and project health
@@ -52,6 +52,7 @@ welsip version                           # Print version
 ## Documentation
 
 - [Architecture & Compiler Pipeline](docs/ARCHITECTURE.md)
+- [Application Components Guide (`components/**/*.wsp`)](docs/COMPONENTS.md)
 - [Recommended Project Structure & Anti-Spaghetti Guide](docs/PROJECT_STRUCTURE.md)
 - [`.wsp` SFC Syntax Reference](docs/SYNTAX.md)
 - [Production Guide (Escape Hatches, Probes, Metrics, Migrations)](docs/PRODUCTION.md)

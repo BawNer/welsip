@@ -23,8 +23,8 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 	seen := map[string]ir.StoreDef{}
 
 	var stores []ir.StoreDef
-	for _, feat := range ctx.Project.Features {
-		for _, st := range feat.Stores {
+	for _, unit := range append(append([]ir.Feature(nil), ctx.Project.Components...), ctx.Project.Features...) {
+		for _, st := range unit.Stores {
 			if _, ok := seen[st.Port]; ok {
 				continue
 			}

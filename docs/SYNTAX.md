@@ -29,6 +29,14 @@ Declares typed `welsiprt.DomainError` variables with HTTP status mapping:
 ### `<domain>`
 Pure Go+ domain functions. Cannot import transport or database packages.
 
+## Component Blocks (`components/**/*.wsp`)
+
+Reusable, transport-agnostic SFCs compiled into `ports.<Name>Component` interfaces and topologically wired before features (`features/ -> components/ -> domain/`).
+- **Allowed blocks**: `<contract>`, `<usecase>`, `<store>`, `<sql>`, `<test>`.
+- **Forbidden**: `<route>`, `<rpc>`, `<cron>`, `<subscribe>`, `<entity>`, `<errors>`, `<domain>`, `@from(...)`, feature injection (`ports.*UseCase`), and circular component dependencies.
+- **Auto-contract enforcement**: Component `Execute(ctx, in)` automatically calls `in.Normalize()` and `in.Validate()` before running decorators or `execute`.
+- See [Application Components Guide](COMPONENTS.md) for patterns, DI injection (`inject[ports.<Name>Component]()`), and examples.
+
 ## Feature Blocks (`features/**/*.wsp`)
 
 ### `<route method="POST" path="/api/v1/orders" status="201" auth="user" rateLimit="120/m" />`

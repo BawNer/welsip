@@ -83,51 +83,72 @@ func buildFeatureTypeEnv(proj *ir.Project, feat ir.Feature, rawUseCase string) *
 		env.StructOrder["Output"] = outOrder
 	}
 
-	// 3. Index port methods across all <store> and <sql> blocks
+	// 3. Index port methods across all <store>, <sql>, and component blocks
 	type methodSig struct {
 		totalParamsWithCtx int
 		primaryReturn      string
 	}
 	portMethods := map[string]map[string]methodSig{}
 
-	for _, f := range proj.Features {
-		for _, st := range f.Stores {
-			ent := st.Entity
-			if !strings.Contains(ent, ".") {
-				ent = "domain." + ent
+	indexStoresAndSQL := func(units []ir.Feature) {
+		for _, f := range units {
+			for _, st := range f.Stores {
+				ent := st.Entity
+				if !strings.Contains(ent, ".") {
+					ent = "domain." + ent
+				}
+				portMethods["ports."+st.Port] = map[string]methodSig{
+					"Save":    {totalParamsWithCtx: 2},
+					"GetByID": {totalParamsWithCtx: 2, primaryReturn: "*" + ent},
+					"List":    {totalParamsWithCtx: 1, primaryReturn: "[]*" + ent},
+					"Delete":  {totalParamsWithCtx: 2},
+				}
 			}
-			portMethods["ports."+st.Port] = map[string]methodSig{
-				"Save":    {totalParamsWithCtx: 2},
-				"GetByID": {totalParamsWithCtx: 2, primaryReturn: "*" + ent},
-				"List":    {totalParamsWithCtx: 1, primaryReturn: "[]*" + ent},
-				"Delete":  {totalParamsWithCtx: 2},
+			for _, blk := range f.ExtraBlocks {
+				if blk.Type != "sql" {
+					continue
+				}
+				portName := strings.TrimSpace(blk.Attrs["port"])
+				if portName == "" {
+					continue
+				}
+				mMap := map[string]methodSig{}
+				for _, m := range sqlSigRe.FindAllStringSubmatch(blk.Content, -1) {
+					mName := m[1]
+					params := splitSimpleArgs(m[2])
+					ret := strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(m[3]), ")"), "("))
+					if idx := strings.IndexByte(ret, ','); idx >= 0 {
+						ret = strings.TrimSpace(ret[:idx])
+					}
+					if ret == "error" {
+						ret = ""
+					}
+					mMap[mName] = methodSig{
+						totalParamsWithCtx: len(params) + 1,
+						primaryReturn:      ret,
+					}
+				}
+				portMethods["ports."+portName] = mMap
 			}
 		}
-		for _, blk := range f.ExtraBlocks {
-			if blk.Type != "sql" {
-				continue
+	}
+	indexStoresAndSQL(proj.Components)
+	indexStoresAndSQL(proj.Features)
+
+	for _, comp := range proj.Components {
+		outType := "ports." + comp.Name + "Output"
+		portMethods["ports."+comp.Name+"Component"] = map[string]methodSig{
+			"Execute": {totalParamsWithCtx: 2, primaryReturn: outType},
+		}
+		if comp.Contract != nil && comp.Contract.OutputType == "" {
+			cOutMap := make(map[string]string, len(comp.Contract.Output))
+			var cOutOrder []string
+			for _, f := range comp.Contract.Output {
+				cOutMap[f.Name] = f.Type
+				cOutOrder = append(cOutOrder, f.Name)
 			}
-			portName := strings.TrimSpace(blk.Attrs["port"])
-			if portName == "" {
-				continue
-			}
-			mMap := map[string]methodSig{}
-			for _, m := range sqlSigRe.FindAllStringSubmatch(blk.Content, -1) {
-				mName := m[1]
-				params := splitSimpleArgs(m[2])
-				ret := strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(m[3]), ")"), "("))
-				if idx := strings.IndexByte(ret, ','); idx >= 0 {
-					ret = strings.TrimSpace(ret[:idx])
-				}
-				if ret == "error" {
-					ret = ""
-				}
-				mMap[mName] = methodSig{
-					totalParamsWithCtx: len(params) + 1,
-					primaryReturn:      ret,
-				}
-			}
-			portMethods["ports."+portName] = mMap
+			env.StructFields[outType] = cOutMap
+			env.StructOrder[outType] = cOutOrder
 		}
 	}
 

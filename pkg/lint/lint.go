@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/BawNer/welsip/pkg/compiler"
+	"github.com/BawNer/welsip/pkg/ir"
 )
 
 const maxUseCaseLines = 150
@@ -59,9 +60,96 @@ func LintProjectWithOptions(projectDir string, opts Options) ([]Issue, error) {
 		})
 	}
 
-	// 2. Route uniqueness & path conventions
+	// 2. Route uniqueness, path conventions, and component usage tracking
 	seenRoutes := map[string]string{}
 	seenRPCs := map[string]string{}
+	usedComponents := map[string]bool{}
+	trackUsedComponents := func(u ir.Feature) {
+		for _, dep := range u.Injects {
+			if strings.HasPrefix(dep.Type, "ports.") && strings.HasSuffix(dep.Type, "Component") {
+				usedComponents[dep.Type] = true
+			}
+		}
+	}
+	for _, c := range proj.Components {
+		trackUsedComponents(c)
+	}
+	for _, feat := range proj.Features {
+		trackUsedComponents(feat)
+	}
+
+	lintUnitBody := func(unit ir.Feature, kind string) {
+		if unit.UseCase != nil {
+			bodyWithoutInjects := stripInjectLines(unit.UseCase.Raw)
+			if !disabled["unused-inject"] {
+				for _, dep := range unit.Injects {
+					re := regexp.MustCompile(`\b` + regexp.QuoteMeta(dep.VarName) + `\b`)
+					if !re.MatchString(bodyWithoutInjects) {
+						issues = append(issues, Issue{
+							File:     unit.RelPath,
+							Line:     dep.Line,
+							Severity: "warning",
+							Rule:     "unused-inject",
+							Message:  fmt.Sprintf("injected dependency %q (%s) is never used in <usecase>", dep.VarName, dep.Type),
+						})
+					}
+				}
+			}
+			if !disabled["missing-test"] && unit.TestBlock == nil {
+				issues = append(issues, Issue{
+					File:     unit.RelPath,
+					Line:     unit.UseCase.StartLine,
+					Severity: "warning",
+					Rule:     "missing-test",
+					Message:  fmt.Sprintf("%s %s has no <test> block", kind, unit.Name),
+				})
+			}
+			if !disabled["fat-usecase"] {
+				if n := countLogicLines(unit.UseCase.Raw); n > maxUseCaseLines {
+					advice := "extract invariants into domain/*.wsp or reusable steps into components/<context>/<name>.wsp"
+					if kind == "component" {
+						advice = "extract pure invariants into domain/*.wsp or split into smaller components"
+					}
+					issues = append(issues, Issue{
+						File:     unit.RelPath,
+						Line:     unit.UseCase.StartLine,
+						Severity: "warning",
+						Rule:     "fat-usecase",
+						Message:  fmt.Sprintf("%s %s has %d logic lines (recommended <= %d); %s", kind, unit.Name, n, maxUseCaseLines, advice),
+					})
+				}
+			}
+		}
+	}
+
+	for _, comp := range proj.Components {
+		lintUnitBody(comp, "component")
+		if !disabled["component-layout"] {
+			sub := strings.TrimPrefix(comp.RelPath, "components/")
+			if !strings.Contains(sub, "/") {
+				issues = append(issues, Issue{
+					File:     comp.RelPath,
+					Line:     1,
+					Severity: "warning",
+					Rule:     "component-layout",
+					Message:  fmt.Sprintf("component %q should live under a bounded-context directory (e.g. components/<context>/<action>.wsp)", comp.RelPath),
+				})
+			}
+		}
+		if !disabled["unused-component"] && !usedComponents["ports."+comp.Name+"Component"] {
+			line := 1
+			if comp.UseCase != nil {
+				line = comp.UseCase.StartLine
+			}
+			issues = append(issues, Issue{
+				File:     comp.RelPath,
+				Line:     line,
+				Severity: "warning",
+				Rule:     "unused-component",
+				Message:  fmt.Sprintf("component %s (ports.%sComponent) is never injected by any feature or component", comp.Name, comp.Name),
+			})
+		}
+	}
 
 	for _, feat := range proj.Features {
 		if feat.Route != nil {
@@ -128,44 +216,8 @@ func LintProjectWithOptions(projectDir string, opts Options) ([]Issue, error) {
 			}
 		}
 
-		// 4. Unused inject[...] and missing <test>
-		if feat.UseCase != nil {
-			bodyWithoutInjects := stripInjectLines(feat.UseCase.Raw)
-			if !disabled["unused-inject"] {
-				for _, dep := range feat.Injects {
-					re := regexp.MustCompile(`\b` + regexp.QuoteMeta(dep.VarName) + `\b`)
-					if !re.MatchString(bodyWithoutInjects) {
-						issues = append(issues, Issue{
-							File:     feat.RelPath,
-							Line:     dep.Line,
-							Severity: "warning",
-							Rule:     "unused-inject",
-							Message:  fmt.Sprintf("injected dependency %q (%s) is never used in <usecase>", dep.VarName, dep.Type),
-						})
-					}
-				}
-			}
-			if !disabled["missing-test"] && feat.TestBlock == nil {
-				issues = append(issues, Issue{
-					File:     feat.RelPath,
-					Line:     feat.UseCase.StartLine,
-					Severity: "warning",
-					Rule:     "missing-test",
-					Message:  fmt.Sprintf("feature %s has no <test> block", feat.Name),
-				})
-			}
-			if !disabled["fat-usecase"] {
-				if n := countLogicLines(feat.UseCase.Raw); n > maxUseCaseLines {
-					issues = append(issues, Issue{
-						File:     feat.RelPath,
-						Line:     feat.UseCase.StartLine,
-						Severity: "warning",
-						Rule:     "fat-usecase",
-						Message:  fmt.Sprintf("usecase %s has %d logic lines (recommended <= %d); extract invariants into domain/*.wsp or split the feature", feat.Name, n, maxUseCaseLines),
-					})
-				}
-			}
-		}
+		// 4. Unused inject[...], missing <test>, and fat usecase
+		lintUnitBody(feat, "usecase")
 
 		// 5. Bounded-context feature directory layout
 		if !disabled["feature-layout"] {

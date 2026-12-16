@@ -89,6 +89,7 @@ type DevToolsState struct {
 	Entities    []dtEntity      `json:"entities,omitempty"`
 	Errors      []dtError       `json:"errors,omitempty"`
 	Stores      []dtStore       `json:"stores,omitempty"`
+	Components  []dtFeature     `json:"components,omitempty"`
 	Features    []dtFeature     `json:"features,omitempty"`
 	Events      []DevToolsEvent `json:"events,omitempty"`
 }
@@ -158,6 +159,7 @@ func (d *DevTools) populateProjectLocked(proj *ir.Project) {
 	d.state.Entities = nil
 	d.state.Errors = nil
 	d.state.Stores = nil
+	d.state.Components = nil
 	d.state.Features = nil
 
 	for _, df := range proj.Domain {
@@ -178,8 +180,8 @@ func (d *DevTools) populateProjectLocked(proj *ir.Project) {
 	}
 
 	seenStore := map[string]bool{}
-	for _, feat := range proj.Features {
-		for _, st := range feat.Stores {
+	collectStores := func(unit ir.Feature) {
+		for _, st := range unit.Stores {
 			if seenStore[st.Port] {
 				continue
 			}
@@ -191,7 +193,7 @@ func (d *DevTools) populateProjectLocked(proj *ir.Project) {
 				Kind:   "memstore",
 			})
 		}
-		for _, blk := range feat.ExtraBlocks {
+		for _, blk := range unit.ExtraBlocks {
 			if blk.Type == "sql" {
 				portName := blk.Attrs["port"]
 				if portName != "" && !seenStore[portName] {
@@ -205,28 +207,29 @@ func (d *DevTools) populateProjectLocked(proj *ir.Project) {
 				}
 			}
 		}
-
-		df := dtFeature{Name: feat.Name, File: feat.RelPath}
-		if feat.Route != nil {
+	}
+	toDTFeature := func(unit ir.Feature) dtFeature {
+		df := dtFeature{Name: unit.Name, File: unit.RelPath}
+		if unit.Route != nil {
 			df.Route = &dtRoute{
-				Method:    feat.Route.Method,
-				Path:      feat.Route.Path,
-				Status:    feat.Route.Status,
-				Auth:      feat.Route.Auth,
-				RateLimit: feat.Route.RateLimit,
+				Method:    unit.Route.Method,
+				Path:      unit.Route.Path,
+				Status:    unit.Route.Status,
+				Auth:      unit.Route.Auth,
+				RateLimit: unit.Route.RateLimit,
 			}
 		}
-		if feat.RPC != nil {
-			df.RPC = feat.RPC.Service + "." + feat.RPC.Method
+		if unit.RPC != nil {
+			df.RPC = unit.RPC.Service + "." + unit.RPC.Method
 		}
-		if feat.Cron != nil {
-			df.Cron = feat.Cron.Every
+		if unit.Cron != nil {
+			df.Cron = unit.Cron.Every
 		}
-		if feat.Subscribe != nil {
-			df.Subscribe = feat.Subscribe.Topic
+		if unit.Subscribe != nil {
+			df.Subscribe = unit.Subscribe.Topic
 		}
-		if feat.Contract != nil {
-			for _, f := range feat.Contract.Input {
+		if unit.Contract != nil {
+			for _, f := range unit.Contract.Input {
 				df.InputFields = append(df.InputFields, dtField{
 					Name:     f.Name,
 					Type:     f.Type,
@@ -235,13 +238,22 @@ func (d *DevTools) populateProjectLocked(proj *ir.Project) {
 				})
 			}
 		}
-		for _, dec := range feat.Decorators {
+		for _, dec := range unit.Decorators {
 			df.Decorators = append(df.Decorators, dtDecorator{Name: dec.Name, Arg: dec.Arg})
 		}
-		for _, inj := range feat.Injects {
+		for _, inj := range unit.Injects {
 			df.Injects = append(df.Injects, dtInject{VarName: inj.VarName, Type: inj.Type})
 		}
-		d.state.Features = append(d.state.Features, df)
+		return df
+	}
+
+	for _, comp := range proj.Components {
+		collectStores(comp)
+		d.state.Components = append(d.state.Components, toDTFeature(comp))
+	}
+	for _, feat := range proj.Features {
+		collectStores(feat)
+		d.state.Features = append(d.state.Features, toDTFeature(feat))
 	}
 }
 

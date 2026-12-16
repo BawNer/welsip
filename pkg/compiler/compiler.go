@@ -38,7 +38,7 @@ func DefaultRegistry() *plugin.Registry {
 	return reg
 }
 
-// LoadProject scans domain/*.wsp and features/**/*.wsp and builds the IR without emitting files.
+// LoadProject scans domain/*.wsp, components/**/*.wsp, and features/**/*.wsp and builds the IR without emitting files.
 func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string][]string, map[string][]string, error) {
 	cfg, err := LoadConfig(projectDir)
 	if err != nil {
@@ -121,120 +121,169 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 		proj.Domain = append(proj.Domain, df)
 	}
 
-	// 2. Parse features/**/*.wsp
+	// 2. Parse components/**/*.wsp
+	compDir := filepath.Join(projectDir, "components")
+	compFiles, err := collectWelsipFiles(compDir)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	for _, abs := range compFiles {
+		comp, err := loadFeatureOrComponent(projectDir, compDir, abs, true, ucImports)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		if comp.UseCase == nil {
+			return nil, nil, nil, nil, fmt.Errorf("%s: component must define a <usecase> block", comp.RelPath)
+		}
+		proj.Components = append(proj.Components, comp)
+	}
+
+	// 3. Parse features/**/*.wsp
 	featDir := filepath.Join(projectDir, "features")
 	featFiles, err := collectWelsipFiles(featDir)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
 	for _, abs := range featFiles {
-		rel, _ := filepath.Rel(projectDir, abs)
-		rel = filepath.ToSlash(rel)
-
-		doc, err := sfc.ParseFile(abs)
+		feat, err := loadFeatureOrComponent(projectDir, featDir, abs, false, ucImports)
 		if err != nil {
 			return nil, nil, nil, nil, err
-		}
-
-		subRel, _ := filepath.Rel(featDir, abs)
-		subRel = strings.TrimSuffix(filepath.ToSlash(subRel), ".wsp")
-		featName := ir.ToPascalCase(subRel)
-
-		feat := ir.Feature{
-			Name:     featName,
-			FilePath: abs,
-			RelPath:  rel,
-		}
-
-		for _, blk := range doc.Blocks {
-			switch blk.Type {
-			case "route":
-				rt, err := ir.ParseRoute(rel, blk)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-				feat.Route = rt
-			case "rpc":
-				rp, err := ir.ParseRPC(rel, blk, featName)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-				feat.RPC = rp
-			case "cron":
-				cr, err := ir.ParseCron(rel, blk)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-				feat.Cron = cr
-			case "subscribe":
-				sub, err := ir.ParseSubscribe(rel, blk)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-				feat.Subscribe = sub
-			case "contract":
-				ct, err := ir.ParseContract(rel, blk)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-				feat.Contract = ct
-			case "store":
-				st, err := ir.ParseStore(rel, blk)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-				feat.Stores = append(feat.Stores, st)
-			case "usecase":
-				cleaned, imps := ExtractImports(blk.Content)
-				ucImports[rel] = append(ucImports[rel], imps...)
-				feat.UseCase = &ir.CodeSection{
-					Raw:       cleaned,
-					StartLine: blk.StartLine,
-					FilePath:  abs,
-					RelPath:   rel,
-				}
-			case "test":
-				cleaned, imps := ExtractImports(blk.Content)
-				feat.TestImports = imps
-				feat.TestBlock = &ir.CodeSection{
-					Raw:       cleaned,
-					StartLine: blk.StartLine,
-					FilePath:  abs,
-					RelPath:   rel,
-				}
-			default:
-				feat.ExtraBlocks = append(feat.ExtraBlocks, blk)
-			}
 		}
 		proj.Features = append(proj.Features, feat)
 	}
 
-	// Pass 2: Build TypeEnv per feature (now knowing all domain entities & <store>/<sql> ports)
+	// Pass 2: Build TypeEnv per component & feature (now knowing all domain entities, components, & <store>/<sql> ports)
 	// and desugar <usecase> and <test> blocks.
-	for i := range proj.Features {
-		feat := &proj.Features[i]
-		if feat.UseCase != nil {
-			env := buildFeatureTypeEnv(proj, *feat, feat.UseCase.Raw)
-			res, err := sugar.TransformWithOptions(feat.UseCase.Raw, feat.RelPath, feat.UseCase.StartLine, env, sugarOpts)
+	desugarUnit := func(unit *ir.Feature) error {
+		if unit.UseCase != nil {
+			env := buildFeatureTypeEnv(proj, *unit, unit.UseCase.Raw)
+			res, err := sugar.TransformWithOptions(unit.UseCase.Raw, unit.RelPath, unit.UseCase.StartLine, env, sugarOpts)
 			if err != nil {
-				return nil, nil, nil, nil, err
+				return err
 			}
-			feat.Injects = res.Deps
-			feat.Decorators = res.Decorators
-			feat.DesugaredUC = res.Code
-			feat.UsesRuntime = res.UsesRuntime
-			feat.UsesFmt = res.UsesFmt
+			unit.Injects = res.Deps
+			unit.Decorators = res.Decorators
+			unit.DesugaredUC = res.Code
+			unit.UsesRuntime = res.UsesRuntime
+			unit.UsesFmt = res.UsesFmt
 		}
-		if feat.TestBlock != nil {
-			res, err := sugar.TransformWithOptions(feat.TestBlock.Raw, feat.RelPath, feat.TestBlock.StartLine, nil, sugarOpts)
+		if unit.TestBlock != nil {
+			res, err := sugar.TransformWithOptions(unit.TestBlock.Raw, unit.RelPath, unit.TestBlock.StartLine, nil, sugarOpts)
 			if err != nil {
-				return nil, nil, nil, nil, err
+				return err
 			}
-			feat.DesugaredTest = res.Code
+			unit.DesugaredTest = res.Code
+		}
+		return nil
+	}
+	for i := range proj.Components {
+		if err := desugarUnit(&proj.Components[i]); err != nil {
+			return nil, nil, nil, nil, err
+		}
+	}
+	for i := range proj.Features {
+		if err := desugarUnit(&proj.Features[i]); err != nil {
+			return nil, nil, nil, nil, err
 		}
 	}
 
 	return proj, domainBlocks, domainImports, ucImports, nil
+}
+
+func loadFeatureOrComponent(projectDir, baseDir, abs string, isComponent bool, ucImports map[string][]string) (ir.Feature, error) {
+	rel, _ := filepath.Rel(projectDir, abs)
+	rel = filepath.ToSlash(rel)
+
+	doc, err := sfc.ParseFile(abs)
+	if err != nil {
+		return ir.Feature{}, err
+	}
+
+	subRel, _ := filepath.Rel(baseDir, abs)
+	subRel = strings.TrimSuffix(filepath.ToSlash(subRel), ".wsp")
+	name := ir.ToPascalCase(subRel)
+
+	feat := ir.Feature{
+		Name:        name,
+		FilePath:    abs,
+		RelPath:     rel,
+		IsComponent: isComponent,
+	}
+
+	for _, blk := range doc.Blocks {
+		if isComponent {
+			switch blk.Type {
+			case "route", "rpc", "cron", "subscribe", "entity", "errors", "domain":
+				return ir.Feature{}, fmt.Errorf("%s:%d: <%s> block is not allowed in components/ (components are internal reusable units; define entrypoints in features/ and entities in domain/)", rel, blk.TagLine, blk.Type)
+			}
+		}
+		switch blk.Type {
+		case "route":
+			rt, err := ir.ParseRoute(rel, blk)
+			if err != nil {
+				return ir.Feature{}, err
+			}
+			feat.Route = rt
+		case "rpc":
+			rp, err := ir.ParseRPC(rel, blk, name)
+			if err != nil {
+				return ir.Feature{}, err
+			}
+			feat.RPC = rp
+		case "cron":
+			cr, err := ir.ParseCron(rel, blk)
+			if err != nil {
+				return ir.Feature{}, err
+			}
+			feat.Cron = cr
+		case "subscribe":
+			sub, err := ir.ParseSubscribe(rel, blk)
+			if err != nil {
+				return ir.Feature{}, err
+			}
+			feat.Subscribe = sub
+		case "contract":
+			ct, err := ir.ParseContract(rel, blk)
+			if err != nil {
+				return ir.Feature{}, err
+			}
+			if isComponent {
+				for _, fld := range ct.Input {
+					if fld.From != "" {
+						return ir.Feature{}, fmt.Errorf("%s:%d: @from(%q) is not allowed in components/ (components must be transport-agnostic)", rel, fld.Line, fld.From)
+					}
+				}
+			}
+			feat.Contract = ct
+		case "store":
+			st, err := ir.ParseStore(rel, blk)
+			if err != nil {
+				return ir.Feature{}, err
+			}
+			feat.Stores = append(feat.Stores, st)
+		case "usecase":
+			cleaned, imps := ExtractImports(blk.Content)
+			ucImports[rel] = append(ucImports[rel], imps...)
+			feat.UseCase = &ir.CodeSection{
+				Raw:       cleaned,
+				StartLine: blk.StartLine,
+				FilePath:  abs,
+				RelPath:   rel,
+			}
+		case "test":
+			cleaned, imps := ExtractImports(blk.Content)
+			feat.TestImports = imps
+			feat.TestBlock = &ir.CodeSection{
+				Raw:       cleaned,
+				StartLine: blk.StartLine,
+				FilePath:  abs,
+				RelPath:   rel,
+			}
+		default:
+			feat.ExtraBlocks = append(feat.ExtraBlocks, blk)
+		}
+	}
+	return feat, nil
 }
 
 // Compile runs the full welsipc pipeline on projectDir and writes Clean Architecture Go code.
