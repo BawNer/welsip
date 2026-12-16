@@ -18,16 +18,7 @@ func New() *UseCase {
 }
 
 func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
-	var out Output
-	run := func(ctx context.Context) error {
-		var err error
-		out, err = uc.execute(ctx, in)
-		return err
-	}
-	if err := run(ctx); err != nil {
-		return Output{}, err
-	}
-	return out, nil
+	return uc.execute(ctx, in)
 }
 
 //line features/orders/get.wsp:14

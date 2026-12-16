@@ -22,6 +22,7 @@ type Claims struct {
 	Subject string            `json:"sub"`
 	Roles   []string          `json:"roles,omitempty"`
 	Raw     map[string]string `json:"raw,omitempty"`
+	Data    any               `json:"-"`
 }
 
 // Authenticator validates an incoming HTTP request and extracts Claims.
@@ -50,6 +51,17 @@ func ClaimsFromCtx(ctx context.Context) (*Claims, bool) {
 		}
 	}
 	return nil, false
+}
+
+// ClaimsData extracts a typed value stored in Claims.Data from ctx.
+func ClaimsData[T any](ctx context.Context) (T, bool) {
+	var zero T
+	c, ok := ClaimsFromCtx(ctx)
+	if !ok || c == nil || c.Data == nil {
+		return zero, false
+	}
+	v, ok := c.Data.(T)
+	return v, ok
 }
 
 // Authorizer evaluates whether authenticated claims satisfy a route auth rule (including resource-scoped rules).

@@ -13,6 +13,9 @@ type Project struct {
 	CustomProviders   []CustomProvider
 	CustomMiddlewares []CustomMiddleware
 	LintDisable       []string
+	LintOpenAPI       string
+	LintOpenAPIIgnore []string
+	UseCaseLayout     string // "per-feature" (default) or "grouped"
 	Domain            []DomainFile
 	Features          []Feature
 }

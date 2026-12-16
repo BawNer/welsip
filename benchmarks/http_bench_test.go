@@ -140,3 +140,28 @@ func BenchmarkHTTP_CreateOrder_Invalid(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkHTTP_GetOrder_Auth(b *testing.B) {
+	for _, fw := range []frameworkEntry{
+		{name: "nethttp", handler: allFrameworks()[0].handler},
+		{name: "welsip", handler: allFrameworks()[1].handler},
+	} {
+		b.Run(fw.name, func(b *testing.B) {
+			req, err := http.NewRequest(http.MethodGet, "http://example.com/api/v1/auth/orders/ord-42", nil)
+			if err != nil {
+				b.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer bench-token")
+			w := newDiscardResponseWriter()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				w.Reset()
+				fw.handler.ServeHTTP(w, req)
+				if w.code != http.StatusOK {
+					b.Fatalf("status = %d, want 200", w.code)
+				}
+			}
+		})
+	}
+}

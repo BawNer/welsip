@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -95,17 +96,29 @@ type ResponseMeta struct {
 type responseMetaCtxKey struct{}
 type requestStateCtxKey struct{}
 
-// RequestState bundles per-request metadata (ResponseMeta and authenticated Claims) into a single
+// RequestState bundles per-request metadata (ResponseMeta, request info, and authenticated Claims) into a single
 // context value so generated HTTP handlers perform only one context.WithValue allocation per request.
 type RequestState struct {
-	Meta   *ResponseMeta
-	mu     sync.RWMutex
-	claims *Claims
+	Meta           *ResponseMeta
+	meta           ResponseMeta
+	req            *http.Request
+	trustedProxies []netip.Prefix
+	mu             sync.RWMutex
+	claims         *Claims
 }
 
-// NewRequestState creates a RequestState initialized with a fresh ResponseMeta.
+// NewRequestState creates a RequestState initialized with a fresh embedded ResponseMeta.
 func NewRequestState() *RequestState {
-	return &RequestState{Meta: NewResponseMeta()}
+	rs := &RequestState{}
+	rs.Meta = &rs.meta
+	return rs
+}
+
+// NewRequestStateForRequest creates a RequestState bound to r and trustedProxies.
+func NewRequestStateForRequest(r *http.Request, trustedProxies []netip.Prefix) *RequestState {
+	rs := &RequestState{req: r, trustedProxies: trustedProxies}
+	rs.Meta = &rs.meta
+	return rs
 }
 
 // WithRequestState attaches rs to ctx.
@@ -120,6 +133,78 @@ func RequestStateFromCtx(ctx context.Context) (*RequestState, bool) {
 	}
 	rs, ok := ctx.Value(requestStateCtxKey{}).(*RequestState)
 	return rs, ok && rs != nil
+}
+
+// RequestClientIP returns the client IP address for the current request, respecting configured TrustedProxies.
+func RequestClientIP(ctx context.Context) string {
+	rs, ok := RequestStateFromCtx(ctx)
+	if !ok || rs.req == nil {
+		return ""
+	}
+	return ClientIPWithTrustedProxies(rs.req, rs.trustedProxies)
+}
+
+// RequestUserAgent returns the User-Agent header of the current request, or "" if unavailable.
+func RequestUserAgent(ctx context.Context) string {
+	rs, ok := RequestStateFromCtx(ctx)
+	if !ok || rs.req == nil {
+		return ""
+	}
+	return rs.req.UserAgent()
+}
+
+// RequestHost returns the request host, honoring X-Forwarded-Host when RemoteAddr matches TrustedProxies.
+func RequestHost(ctx context.Context) string {
+	rs, ok := RequestStateFromCtx(ctx)
+	if !ok || rs.req == nil {
+		return ""
+	}
+	if len(rs.trustedProxies) > 0 && isTrustedAddr(remoteHostIP(rs.req.RemoteAddr), rs.trustedProxies) {
+		if xfh := strings.TrimSpace(rs.req.Header.Get("X-Forwarded-Host")); xfh != "" {
+			if idx := strings.IndexByte(xfh, ','); idx >= 0 {
+				xfh = strings.TrimSpace(xfh[:idx])
+			}
+			if xfh != "" {
+				return xfh
+			}
+		}
+	}
+	return rs.req.Host
+}
+
+// RequestScheme returns the request scheme ("http" or "https"), honoring X-Forwarded-Proto when TrustedProxies matches.
+func RequestScheme(ctx context.Context) string {
+	rs, ok := RequestStateFromCtx(ctx)
+	if !ok || rs.req == nil {
+		return ""
+	}
+	if len(rs.trustedProxies) > 0 && isTrustedAddr(remoteHostIP(rs.req.RemoteAddr), rs.trustedProxies) {
+		if xfp := strings.TrimSpace(rs.req.Header.Get("X-Forwarded-Proto")); xfp != "" {
+			if idx := strings.IndexByte(xfp, ','); idx >= 0 {
+				xfp = strings.TrimSpace(xfp[:idx])
+			}
+			xfp = strings.ToLower(xfp)
+			if xfp == "http" || xfp == "https" {
+				return xfp
+			}
+		}
+	}
+	if rs.req.TLS != nil {
+		return "https"
+	}
+	if rs.req.URL != nil && rs.req.URL.Scheme != "" {
+		return strings.ToLower(rs.req.URL.Scheme)
+	}
+	return "http"
+}
+
+// RequestHeader returns the value of request header key from ctx, or "" if unavailable.
+func RequestHeader(ctx context.Context, key string) string {
+	rs, ok := RequestStateFromCtx(ctx)
+	if !ok || rs.req == nil {
+		return ""
+	}
+	return rs.req.Header.Get(key)
 }
 
 // SetClaims stores authenticated caller Claims on rs.
@@ -145,7 +230,7 @@ func (rs *RequestState) Claims() *Claims {
 
 // NewResponseMeta constructs an empty ResponseMeta.
 func NewResponseMeta() *ResponseMeta {
-	return &ResponseMeta{Headers: make(http.Header)}
+	return &ResponseMeta{}
 }
 
 // WithResponseMeta attaches m to ctx.

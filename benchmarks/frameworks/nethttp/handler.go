@@ -1,12 +1,15 @@
 package nethttp
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/BawNer/welsip/benchmarks/frameworks/types"
 )
+
+type claimsCtxKey struct{}
 
 const defaultMaxBodyBytes int64 = 4 << 20
 
@@ -40,6 +43,23 @@ func NewHandler() http.Handler {
 			return
 		}
 		out := types.GetOrderByID(id)
+		writeJSON(w, http.StatusOK, out)
+	})
+
+	mux.HandleFunc("GET /api/v1/auth/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer bench-token" {
+			writeJSON(w, http.StatusUnauthorized, types.ErrorResponse{Error: "Unauthorized", Message: "authentication required"})
+			return
+		}
+		ctx := context.WithValue(r.Context(), claimsCtxKey{}, "usr-42")
+		id := r.PathValue("id")
+		if strings.TrimSpace(id) == "" {
+			writeJSON(w, http.StatusBadRequest, types.ErrorResponse{Error: "Bad Request", Message: "id is required"})
+			return
+		}
+		sub, _ := ctx.Value(claimsCtxKey{}).(string)
+		out := types.GetOrderByID(id)
+		out.Order.UserID = sub
 		writeJSON(w, http.StatusOK, out)
 	})
 

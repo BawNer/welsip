@@ -8,11 +8,27 @@ import (
 	"github.com/BawNer/welsip/runtime/welsiprt"
 )
 
-func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase) http.Handler {
-	return NewMuxWithConfig(welsiprt.HTTPMuxConfig{}, ordersCreateUC, ordersGetUC)
+type MuxDeps struct {
+	Auth          welsiprt.Authenticator
+	OrdersCreate  ports.OrdersCreateUseCase
+	OrdersGet     ports.OrdersGetUseCase
+	OrdersGetAuth ports.OrdersGetAuthUseCase
 }
 
-func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase) http.Handler {
+func NewMux(auth welsiprt.Authenticator, ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase, ordersGetAuthUC ports.OrdersGetAuthUseCase) http.Handler {
+	return NewMuxWithConfig(welsiprt.HTTPMuxConfig{}, auth, ordersCreateUC, ordersGetUC, ordersGetAuthUC)
+}
+
+func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, auth welsiprt.Authenticator, ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase, ordersGetAuthUC ports.OrdersGetAuthUseCase) http.Handler {
+	return NewMuxWithDeps(cfg, MuxDeps{
+		Auth:          auth,
+		OrdersCreate:  ordersCreateUC,
+		OrdersGet:     ordersGetUC,
+		OrdersGetAuth: ordersGetAuthUC,
+	})
+}
+
+func NewMuxWithDeps(cfg welsiprt.HTTPMuxConfig, deps MuxDeps) http.Handler {
 	mux := http.NewServeMux()
 	if !cfg.DisableInternalRoutes {
 		mux.HandleFunc("GET /_welsip/health", func(w http.ResponseWriter, r *http.Request) {
@@ -25,24 +41,30 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 	if errWriter == nil {
 		errWriter = welsiprt.DefaultErrorWriter
 	}
+	authErrWriter := cfg.AuthErrorHandler
+	if authErrWriter == nil {
+		authErrWriter = errWriter
+	}
+	authorizer := cfg.Authorizer
+	if authorizer == nil {
+		authorizer = welsiprt.DefaultAuthorizer
+	}
 
 	//line features/orders/create.wsp:1
 	mux.HandleFunc("POST /api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		_meta := welsiprt.NewResponseMeta()
-		r = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))
+		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
+		_meta := _rs.Meta
+		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersCreateInput
 		if err := welsiprt.DecodeJSONWithLimit(w, r, &in, cfg.MaxBodyBytes); err != nil {
 			errWriter(w, r, err)
 			return
 		}
-		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
-			_norm.Normalize()
-		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return
 		}
-		out, err := ordersCreateUC.Execute(r.Context(), in)
+		out, err := deps.OrdersCreate.Execute(r.Context(), in)
 		if err != nil {
 			_meta.ApplyHeadersAndCookies(w)
 			errWriter(w, r, err)
@@ -53,18 +75,16 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 
 	//line features/orders/get.wsp:1
 	mux.HandleFunc("GET /api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_meta := welsiprt.NewResponseMeta()
-		r = r.WithContext(welsiprt.WithResponseMeta(r.Context(), _meta))
+		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
+		_meta := _rs.Meta
+		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
 		var in ports.OrdersGetInput
 		in.ID = r.PathValue("id")
-		if _norm, ok := any(&in).(interface{ Normalize() }); ok {
-			_norm.Normalize()
-		}
 		if err := in.Validate(); err != nil {
 			errWriter(w, r, err)
 			return
 		}
-		out, err := ordersGetUC.Execute(r.Context(), in)
+		out, err := deps.OrdersGet.Execute(r.Context(), in)
 		if err != nil {
 			_meta.ApplyHeadersAndCookies(w)
 			errWriter(w, r, err)
@@ -73,5 +93,42 @@ func NewMuxWithConfig(cfg welsiprt.HTTPMuxConfig, ordersCreateUC ports.OrdersCre
 		_meta.WriteResponse(w, 200, out)
 	})
 
-	return mux
+	//line features/orders/get_auth.wsp:1
+	mux.HandleFunc("GET /api/v1/auth/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+		_rs := welsiprt.NewRequestStateForRequest(r, cfg.TrustedProxies)
+		_meta := _rs.Meta
+		r = r.WithContext(welsiprt.WithRequestState(r.Context(), _rs))
+		_claims, _authErr := deps.Auth.Authenticate(r)
+		if _authErr != nil {
+			_meta.ApplyHeadersAndCookies(w)
+			authErrWriter(w, r, _authErr)
+			return
+		}
+		if _roleErr := authorizer.Authorize(r.Context(), _claims, "user", r); _roleErr != nil {
+			_meta.ApplyHeadersAndCookies(w)
+			errWriter(w, r, _roleErr)
+			return
+		}
+		_rs.SetClaims(_claims)
+		var in ports.OrdersGetAuthInput
+		in.ID = r.PathValue("id")
+		in.UserID = welsiprt.ClaimField(r.Context(), "sub")
+		if err := in.Validate(); err != nil {
+			errWriter(w, r, err)
+			return
+		}
+		out, err := deps.OrdersGetAuth.Execute(r.Context(), in)
+		if err != nil {
+			_meta.ApplyHeadersAndCookies(w)
+			errWriter(w, r, err)
+			return
+		}
+		_meta.WriteResponse(w, 200, out)
+	})
+
+	var h http.Handler = mux
+	if cfg.JSONFallback {
+		h = welsiprt.JSONFallbackMiddleware(errWriter)(h)
+	}
+	return h
 }

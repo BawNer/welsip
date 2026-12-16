@@ -30,6 +30,13 @@ jobs:
         run: go run ./cmd/welsip lint --dir examples/orders
       - name: Compile orders example
         run: go run ./cmd/welsip build --dir examples/orders
+      - name: Compile benchmarks welsipapp and verify generated sync
+        run: |
+          go run ./cmd/welsip build --dir benchmarks/welsipapp
+          git diff --exit-code benchmarks/welsipapp/internal/gen
+      - name: Verify examples/orders generated sync (Go 1.24)
+        if: matrix.go-version == '1.24'
+        run: git diff --exit-code examples/orders/internal/gen
       - name: Run generated welsip tests for orders example
         run: go run ./cmd/welsip test --dir examples/orders
       - name: Build generated orders server

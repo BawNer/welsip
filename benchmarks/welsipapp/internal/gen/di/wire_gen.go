@@ -6,9 +6,11 @@ import (
 	httpstd "github.com/BawNer/welsip/benchmarks/welsipapp/internal/gen/adapters/httpstd"
 	uc_orders_create "github.com/BawNer/welsip/benchmarks/welsipapp/internal/gen/usecase/orders_create"
 	uc_orders_get "github.com/BawNer/welsip/benchmarks/welsipapp/internal/gen/usecase/orders_get"
+	uc_orders_get_auth "github.com/BawNer/welsip/benchmarks/welsipapp/internal/gen/usecase/orders_get_auth"
 	"github.com/BawNer/welsip/runtime/welsiprt"
 	"net/http"
 	"net/netip"
+	"os"
 	"strings"
 )
 
@@ -31,6 +33,10 @@ type appOptions struct {
 	disableInternalRoutes    bool
 	basePath                 string
 	maxBodyBytes             int64
+	maxMultipartBytes        int64
+	pathParamError           welsiprt.PathParamErrorFunc
+	jsonFallback             bool
+	provAuthenticator        welsiprt.Authenticator
 }
 
 // AppOption customizes BuildApp with escape-hatch middleware, routes, runtime providers, or shutdown hooks.
@@ -127,6 +133,28 @@ func WithMaxBodyBytes(limit int64) AppOption {
 	}
 }
 
+func WithMaxMultipartBytes(limit int64) AppOption {
+	return func(o *appOptions) {
+		o.maxMultipartBytes = limit
+	}
+}
+
+func WithPathParamError(fn welsiprt.PathParamErrorFunc) AppOption {
+	return func(o *appOptions) {
+		o.pathParamError = fn
+	}
+}
+
+func WithJSONFallback() AppOption {
+	return func(o *appOptions) {
+		o.jsonFallback = true
+	}
+}
+
+func WithAuthenticator(v welsiprt.Authenticator) AppOption {
+	return func(o *appOptions) { o.provAuthenticator = v }
+}
+
 type App struct {
 	Handler      http.Handler
 	StartWorkers func(context.Context)
@@ -144,8 +172,20 @@ func BuildApp(opts ...AppOption) *App {
 			opt(cfg)
 		}
 	}
+	var authenticator welsiprt.Authenticator
+	if cfg.provAuthenticator != nil {
+		authenticator = cfg.provAuthenticator
+	} else {
+		authSecret := os.Getenv("WELSIP_JWT_SECRET")
+		if authSecret == "" {
+			authSecret = "welsip-dev-secret"
+		}
+		authenticator = welsiprt.NewBearerAuthenticator(authSecret)
+	}
+	_ = authenticator
 	ordersCreateUC := uc_orders_create.New()
 	ordersGetUC := uc_orders_get.New()
+	ordersGetAuthUC := uc_orders_get_auth.New()
 	httpCfg := welsiprt.HTTPMuxConfig{
 		ErrorWriter:           cfg.errorWriter,
 		AuthErrorHandler:      cfg.authErrorHandler,
@@ -154,9 +194,17 @@ func BuildApp(opts ...AppOption) *App {
 		TrustedProxies:        cfg.trustedProxies,
 		DisableInternalRoutes: cfg.disableInternalRoutes,
 		MaxBodyBytes:          cfg.maxBodyBytes,
+		MaxMultipartBytes:     cfg.maxMultipartBytes,
+		PathParamError:        cfg.pathParamError,
+		JSONFallback:          cfg.jsonFallback,
 	}
 	_ = httpCfg
-	var baseHandler http.Handler = httpstd.NewMuxWithConfig(httpCfg, ordersCreateUC, ordersGetUC)
+	var baseHandler http.Handler = httpstd.NewMuxWithDeps(httpCfg, httpstd.MuxDeps{
+		Auth:          authenticator,
+		OrdersCreate:  ordersCreateUC,
+		OrdersGet:     ordersGetUC,
+		OrdersGetAuth: ordersGetAuthUC,
+	})
 	if len(cfg.extraRoutes) > 0 {
 		extMux := http.NewServeMux()
 		extMux.Handle("/", baseHandler)
@@ -164,6 +212,9 @@ func BuildApp(opts ...AppOption) *App {
 			extMux.Handle(er.pattern, er.handler)
 		}
 		baseHandler = extMux
+	}
+	if cfg.jsonFallback {
+		baseHandler = welsiprt.JSONFallbackMiddleware(cfg.errorWriter)(baseHandler)
 	}
 	if bp := strings.TrimRight(strings.TrimSpace(cfg.basePath), "/"); bp != "" && bp != "/" {
 		if !strings.HasPrefix(bp, "/") {

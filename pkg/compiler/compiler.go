@@ -59,6 +59,9 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 		CustomProviders:   cfg.Providers,
 		CustomMiddlewares: cfg.Middlewares,
 		LintDisable:       cfg.Lint.Disable,
+		LintOpenAPI:       cfg.Lint.OpenAPI,
+		LintOpenAPIIgnore: cfg.Lint.OpenAPIIgnore,
+		UseCaseLayout:     cfg.Codegen.UseCaseLayout,
 	}
 
 	domainBlocks := map[string]string{}

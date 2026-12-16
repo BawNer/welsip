@@ -16,19 +16,11 @@ type OrdersCreateInput struct {
 
 func (in OrdersCreateInput) Validate() error {
 	var _issues []welsiprt.ValidationIssue
-	_seen := map[string]struct{}{}
-	_addErr := func(field, rule, param, msg string) {
-		if _, exists := _seen[field]; exists {
-			return
-		}
-		_seen[field] = struct{}{}
-		_issues = append(_issues, welsiprt.ValidationIssue{Field: field, Rule: rule, Param: param, Message: msg})
-	}
 	if strings.TrimSpace(in.UserID) == "" {
-		_addErr("user_id", "required", "", "is required")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "required", Param: "", Message: "is required"})
 	}
 	if len(in.Items) < 1 {
-		_addErr("items", "min", "1", "must contain at least 1 item(s)")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "items", Rule: "min", Param: "1", Message: "must contain at least 1 item(s)"})
 	}
 	if len(_issues) > 0 {
 		return welsiprt.NewValidationIssues(_issues)
@@ -52,16 +44,8 @@ type OrdersGetInput struct {
 
 func (in OrdersGetInput) Validate() error {
 	var _issues []welsiprt.ValidationIssue
-	_seen := map[string]struct{}{}
-	_addErr := func(field, rule, param, msg string) {
-		if _, exists := _seen[field]; exists {
-			return
-		}
-		_seen[field] = struct{}{}
-		_issues = append(_issues, welsiprt.ValidationIssue{Field: field, Rule: rule, Param: param, Message: msg})
-	}
 	if strings.TrimSpace(in.ID) == "" {
-		_addErr("id", "required", "", "is required")
+		_issues = append(_issues, welsiprt.ValidationIssue{Field: "id", Rule: "required", Param: "", Message: "is required"})
 	}
 	if len(_issues) > 0 {
 		return welsiprt.NewValidationIssues(_issues)

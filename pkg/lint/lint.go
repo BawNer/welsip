@@ -24,8 +24,18 @@ func (i Issue) String() string {
 	return fmt.Sprintf("%s:%d: [%s/%s] %s", i.File, i.Line, i.Severity, i.Rule, i.Message)
 }
 
+// Options configures extra lint checks such as OpenAPI route drift verification.
+type Options struct {
+	OpenAPI string
+}
+
 // LintProject analyzes a welsip project for architectural, routing, and style issues.
 func LintProject(projectDir string) ([]Issue, error) {
+	return LintProjectWithOptions(projectDir, Options{})
+}
+
+// LintProjectWithOptions analyzes a welsip project with optional overrides from CLI flags.
+func LintProjectWithOptions(projectDir string, opts Options) ([]Issue, error) {
 	proj, _, domainImps, ucImps, err := compiler.LoadProject(projectDir)
 	if err != nil {
 		return nil, err
@@ -170,6 +180,18 @@ func LintProject(projectDir string) ([]Issue, error) {
 				})
 			}
 		}
+	}
+
+	specPath := strings.TrimSpace(opts.OpenAPI)
+	if specPath == "" {
+		specPath = strings.TrimSpace(proj.LintOpenAPI)
+	}
+	if specPath != "" && !disabled["openapi-drift"] {
+		driftIssues, err := checkOpenAPIDrift(projectDir, proj, specPath, proj.LintOpenAPIIgnore)
+		if err != nil {
+			return nil, err
+		}
+		issues = append(issues, driftIssues...)
 	}
 
 	return issues, nil
