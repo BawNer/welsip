@@ -61,35 +61,51 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 	b.WriteString(")\n\n")
 
 	var params []string
+	var forwardArgs []string
 	for _, f := range rpcFeatures {
 		pName := lowerFirst(f.Name) + "UC"
 		params = append(params, fmt.Sprintf("%s ports.%sUseCase", pName, f.Name))
+		forwardArgs = append(forwardArgs, pName)
 	}
 	b.WriteString(fmt.Sprintf("func NewMux(%s) http.Handler {\n", strings.Join(params, ", ")))
+	if len(forwardArgs) > 0 {
+		b.WriteString(fmt.Sprintf("\treturn NewMuxWithConfig(gwanrt.HTTPMuxConfig{}, %s)\n", strings.Join(forwardArgs, ", ")))
+	} else {
+		b.WriteString("\treturn NewMuxWithConfig(gwanrt.HTTPMuxConfig{})\n")
+	}
+	b.WriteString("}\n\n")
+
+	cfgParams := append([]string{"cfg gwanrt.HTTPMuxConfig"}, params...)
+	b.WriteString(fmt.Sprintf("func NewMuxWithConfig(%s) http.Handler {\n", strings.Join(cfgParams, ", ")))
 	b.WriteString("\tmux := http.NewServeMux()\n")
+	b.WriteString("\terrWriter := cfg.ErrorWriter\n")
+	b.WriteString("\tif errWriter == nil {\n\t\terrWriter = gwanrt.DefaultErrorWriter\n\t}\n")
 
 	for _, f := range rpcFeatures {
 		ucVar := lowerFirst(f.Name) + "UC"
 		rpcPath := fmt.Sprintf("/rpc/%s.%s/%s", pkgProto, f.RPC.Service, f.RPC.Method)
 		b.WriteString(fmt.Sprintf("\t//line %s:%d\n", f.RelPath, f.RPC.Line))
 		b.WriteString(fmt.Sprintf("\tmux.HandleFunc(\"POST %s\", func(w http.ResponseWriter, r *http.Request) {\n", rpcPath))
+		b.WriteString("\t\t_meta := gwanrt.NewResponseMeta()\n")
+		b.WriteString("\t\tr = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))\n")
 		b.WriteString(fmt.Sprintf("\t\tvar in ports.%sInput\n", f.Name))
 		if f.Contract != nil && len(f.Contract.Input) > 0 {
 			b.WriteString("\t\tif err := gwanrt.DecodeJSON(r, &in); err != nil {\n")
-			b.WriteString("\t\t\tgwanrt.WriteError(w, err)\n")
+			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
 			b.WriteString("\t\tif err := in.Validate(); err != nil {\n")
-			b.WriteString("\t\t\tgwanrt.WriteError(w, err)\n")
+			b.WriteString("\t\t\terrWriter(w, r, err)\n")
 			b.WriteString("\t\t\treturn\n")
 			b.WriteString("\t\t}\n")
 		}
 		b.WriteString(fmt.Sprintf("\t\tout, err := %s.Execute(r.Context(), in)\n", ucVar))
 		b.WriteString("\t\tif err != nil {\n")
-		b.WriteString("\t\t\tgwanrt.WriteError(w, err)\n")
+		b.WriteString("\t\t\t_meta.ApplyHeadersAndCookies(w)\n")
+		b.WriteString("\t\t\terrWriter(w, r, err)\n")
 		b.WriteString("\t\t\treturn\n")
 		b.WriteString("\t\t}\n")
-		b.WriteString("\t\tgwanrt.WriteJSON(w, http.StatusOK, out)\n")
+		b.WriteString("\t\t_meta.WriteResponse(w, http.StatusOK, out)\n")
 		b.WriteString("\t})\n\n")
 	}
 
@@ -110,6 +126,10 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 		FeatureSelector: "rpc",
 		CallBuilder: func(usecaseVars []string) string {
 			return fmt.Sprintf("rpcadapter.NewMux(%s)", strings.Join(usecaseVars, ", "))
+		},
+		CallBuilderWithConfig: func(cfgVar string, usecaseVars []string) string {
+			args := append([]string{cfgVar}, usecaseVars...)
+			return fmt.Sprintf("rpcadapter.NewMuxWithConfig(%s)", strings.Join(args, ", "))
 		},
 	})
 

@@ -15,11 +15,23 @@ type OrdersCreateInput struct {
 }
 
 func (in OrdersCreateInput) Validate() error {
+	var _errs map[string]string
+	_addErr := func(field, msg string) {
+		if _errs == nil {
+			_errs = make(map[string]string)
+		}
+		if _, exists := _errs[field]; !exists {
+			_errs[field] = msg
+		}
+	}
 	if strings.TrimSpace(in.UserID) == "" {
-		return gwanrt.NewValidationError("user_id", "is required")
+		_addErr("user_id", "is required")
 	}
 	if len(in.Items) < 1 {
-		return gwanrt.NewValidationError("items", "must contain at least 1 item(s)")
+		_addErr("items", "must contain at least 1 item(s)")
+	}
+	if len(_errs) > 0 {
+		return gwanrt.NewValidationErrors(_errs)
 	}
 	return nil
 }
@@ -39,8 +51,20 @@ type OrdersGetInput struct {
 }
 
 func (in OrdersGetInput) Validate() error {
+	var _errs map[string]string
+	_addErr := func(field, msg string) {
+		if _errs == nil {
+			_errs = make(map[string]string)
+		}
+		if _, exists := _errs[field]; !exists {
+			_errs[field] = msg
+		}
+	}
 	if strings.TrimSpace(in.ID) == "" {
-		return gwanrt.NewValidationError("id", "is required")
+		_addErr("id", "is required")
+	}
+	if len(_errs) > 0 {
+		return gwanrt.NewValidationErrors(_errs)
 	}
 	return nil
 }

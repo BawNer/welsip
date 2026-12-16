@@ -29,69 +29,92 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 }
 
 func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase, ordersListUC ports.OrdersListUseCase) http.Handler {
+	return NewMuxWithConfig(gwanrt.HTTPMuxConfig{}, ordersCreateUC, ordersGetUC, ordersListUC)
+}
+
+func NewMuxWithConfig(cfg gwanrt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase, ordersListUC ports.OrdersListUseCase) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /_gwan/health", func(w http.ResponseWriter, r *http.Request) {
-		gwanrt.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /_gwan/live", gwanrt.DefaultHealth.LiveHandler())
-	mux.HandleFunc("GET /_gwan/ready", gwanrt.DefaultHealth.ReadyHandler())
-	mux.Handle("GET /metrics", gwanrt.DefaultMetrics.Handler())
+	if !cfg.DisableInternalRoutes {
+		mux.HandleFunc("GET /_gwan/health", func(w http.ResponseWriter, r *http.Request) {
+			gwanrt.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		})
+		mux.HandleFunc("GET /_gwan/live", gwanrt.DefaultHealth.LiveHandler())
+		mux.HandleFunc("GET /_gwan/ready", gwanrt.DefaultHealth.ReadyHandler())
+		mux.Handle("GET /metrics", gwanrt.DefaultMetrics.Handler())
+	}
+	errWriter := cfg.ErrorWriter
+	if errWriter == nil {
+		errWriter = gwanrt.DefaultErrorWriter
+	}
+	rlStore := cfg.RateLimitStore
+	if rlStore == nil {
+		rlStore = gwanrt.NewMemoryRateLimitStore()
+	}
 
 	_rlLim0, _rlWin0, _ := gwanrt.ParseRateLimit("120/m")
-	_rl0 := gwanrt.NewRateLimiter(_rlLim0, _rlWin0)
 	//line features/orders/create.gwan:1
 	mux.HandleFunc("POST /api/v1/orders", instrument("POST", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
-		if !_rl0.Allow(gwanrt.ClientIP(r)) {
-			gwanrt.WriteError(w, gwanrt.ErrRateLimited)
+		_meta := gwanrt.NewResponseMeta()
+		r = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))
+		if _rlErr := gwanrt.CheckRateLimit(w, r, rlStore, "POST /api/v1/orders", _rlLim0, _rlWin0, gwanrt.RateLimitKeyByIP(cfg.TrustedProxies)); _rlErr != nil {
+			_meta.ApplyHeadersAndCookies(w)
+			errWriter(w, r, _rlErr)
 			return
 		}
 		var in ports.OrdersCreateInput
 		if err := gwanrt.DecodeJSON(r, &in); err != nil {
-			gwanrt.WriteError(w, err)
+			errWriter(w, r, err)
 			return
 		}
 		if err := in.Validate(); err != nil {
-			gwanrt.WriteError(w, err)
+			errWriter(w, r, err)
 			return
 		}
 		out, err := ordersCreateUC.Execute(r.Context(), in)
 		if err != nil {
-			gwanrt.WriteError(w, err)
+			_meta.ApplyHeadersAndCookies(w)
+			errWriter(w, r, err)
 			return
 		}
-		gwanrt.WriteJSON(w, 201, out)
+		_meta.WriteResponse(w, 201, out)
 	}))
 
 	//line features/orders/get.gwan:1
 	mux.HandleFunc("GET /api/v1/orders/{id}", instrument("GET", "/api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+		_meta := gwanrt.NewResponseMeta()
+		r = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))
 		var in ports.OrdersGetInput
 		in.ID = r.PathValue("id")
 		if err := in.Validate(); err != nil {
-			gwanrt.WriteError(w, err)
+			errWriter(w, r, err)
 			return
 		}
 		out, err := ordersGetUC.Execute(r.Context(), in)
 		if err != nil {
-			gwanrt.WriteError(w, err)
+			_meta.ApplyHeadersAndCookies(w)
+			errWriter(w, r, err)
 			return
 		}
-		gwanrt.WriteJSON(w, 200, out)
+		_meta.WriteResponse(w, 200, out)
 	}))
 
 	//line features/orders/list.gwan:1
 	mux.HandleFunc("GET /api/v1/orders", instrument("GET", "/api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
+		_meta := gwanrt.NewResponseMeta()
+		r = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))
 		var in ports.OrdersListInput
 		in.Status = r.URL.Query().Get("status")
 		if err := in.Validate(); err != nil {
-			gwanrt.WriteError(w, err)
+			errWriter(w, r, err)
 			return
 		}
 		out, err := ordersListUC.Execute(r.Context(), in)
 		if err != nil {
-			gwanrt.WriteError(w, err)
+			_meta.ApplyHeadersAndCookies(w)
+			errWriter(w, r, err)
 			return
 		}
-		gwanrt.WriteJSON(w, 200, out)
+		_meta.WriteResponse(w, 200, out)
 	}))
 
 	return mux

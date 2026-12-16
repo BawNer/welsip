@@ -143,7 +143,7 @@ func emitUseCasePorts(proj *ir.Project) string {
 			if strings.Contains(fld.Type, "domain.") {
 				hasDomainRef = true
 			}
-			if emitFieldValidation(fld) != "" {
+			if strings.Contains(fld.Type, "gwanrt.") || emitFieldValidation(fld) != "" {
 				needsRuntime = true
 			}
 			for _, rule := range fld.Validate {
@@ -157,6 +157,9 @@ func emitUseCasePorts(proj *ir.Project) string {
 		for _, fld := range f.Contract.Output {
 			if strings.Contains(fld.Type, "domain.") {
 				hasDomainRef = true
+			}
+			if strings.Contains(fld.Type, "gwanrt.") {
+				needsRuntime = true
 			}
 		}
 	}
@@ -188,12 +191,24 @@ func emitUseCasePorts(proj *ir.Project) string {
 		}
 		b.WriteString("}\n\n")
 
-		// Zero-reflection Validate()
+		// Zero-reflection Validate() collecting all invalid fields
 		b.WriteString(fmt.Sprintf("func (in %s) Validate() error {\n", inName))
+		var valChecks strings.Builder
 		if f.Contract != nil {
 			for _, fld := range f.Contract.Input {
-				b.WriteString(emitFieldValidation(fld))
+				valChecks.WriteString(emitFieldValidation(fld))
 			}
+		}
+		if valChecks.Len() > 0 {
+			b.WriteString("\tvar _errs map[string]string\n")
+			b.WriteString("\t_addErr := func(field, msg string) {\n")
+			b.WriteString("\t\tif _errs == nil {\n\t\t\t_errs = make(map[string]string)\n\t\t}\n")
+			b.WriteString("\t\tif _, exists := _errs[field]; !exists {\n\t\t\t_errs[field] = msg\n\t\t}\n")
+			b.WriteString("\t}\n")
+			b.WriteString(valChecks.String())
+			b.WriteString("\tif len(_errs) > 0 {\n")
+			b.WriteString("\t\treturn gwanrt.NewValidationErrors(_errs)\n")
+			b.WriteString("\t}\n")
 		}
 		b.WriteString("\treturn nil\n}\n\n")
 
@@ -220,11 +235,13 @@ func emitFieldValidation(fld ir.Field) string {
 		case rule == "required":
 			switch {
 			case fld.Type == "string":
-				b.WriteString(fmt.Sprintf("\tif strings.TrimSpace(in.%s) == \"\" {\n\t\treturn gwanrt.NewValidationError(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
+				b.WriteString(fmt.Sprintf("\tif strings.TrimSpace(in.%s) == \"\" {\n\t\t_addErr(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
+			case strings.HasPrefix(fld.Type, "*"):
+				b.WriteString(fmt.Sprintf("\tif in.%s == nil {\n\t\t_addErr(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
 			case strings.HasPrefix(fld.Type, "[]"):
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) == 0 {\n\t\treturn gwanrt.NewValidationError(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
+				b.WriteString(fmt.Sprintf("\tif len(in.%s) == 0 {\n\t\t_addErr(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
 			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
-				b.WriteString(fmt.Sprintf("\tif in.%s == 0 {\n\t\treturn gwanrt.NewValidationError(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
+				b.WriteString(fmt.Sprintf("\tif in.%s == 0 {\n\t\t_addErr(%q, \"is required\")\n\t}\n", fld.Name, fld.JSONName))
 			}
 		case strings.HasPrefix(rule, "min="):
 			n, err := strconv.Atoi(strings.TrimPrefix(rule, "min="))
@@ -233,11 +250,11 @@ func emitFieldValidation(fld ir.Field) string {
 			}
 			switch {
 			case fld.Type == "string":
-				b.WriteString(fmt.Sprintf("\tif len(strings.TrimSpace(in.%s)) < %d {\n\t\treturn gwanrt.NewValidationError(%q, \"length must be at least %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
+				b.WriteString(fmt.Sprintf("\tif len(strings.TrimSpace(in.%s)) < %d {\n\t\t_addErr(%q, \"length must be at least %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
 			case strings.HasPrefix(fld.Type, "[]"):
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) < %d {\n\t\treturn gwanrt.NewValidationError(%q, \"must contain at least %d item(s)\")\n\t}\n", fld.Name, n, fld.JSONName, n))
+				b.WriteString(fmt.Sprintf("\tif len(in.%s) < %d {\n\t\t_addErr(%q, \"must contain at least %d item(s)\")\n\t}\n", fld.Name, n, fld.JSONName, n))
 			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
-				b.WriteString(fmt.Sprintf("\tif in.%s < %d {\n\t\treturn gwanrt.NewValidationError(%q, \"must be at least %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
+				b.WriteString(fmt.Sprintf("\tif in.%s < %d {\n\t\t_addErr(%q, \"must be at least %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
 			}
 		case strings.HasPrefix(rule, "max="):
 			n, err := strconv.Atoi(strings.TrimPrefix(rule, "max="))
@@ -246,11 +263,11 @@ func emitFieldValidation(fld ir.Field) string {
 			}
 			switch {
 			case fld.Type == "string":
-				b.WriteString(fmt.Sprintf("\tif len(strings.TrimSpace(in.%s)) > %d {\n\t\treturn gwanrt.NewValidationError(%q, \"length must be at most %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
+				b.WriteString(fmt.Sprintf("\tif len(strings.TrimSpace(in.%s)) > %d {\n\t\t_addErr(%q, \"length must be at most %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
 			case strings.HasPrefix(fld.Type, "[]"):
-				b.WriteString(fmt.Sprintf("\tif len(in.%s) > %d {\n\t\treturn gwanrt.NewValidationError(%q, \"must contain at most %d item(s)\")\n\t}\n", fld.Name, n, fld.JSONName, n))
+				b.WriteString(fmt.Sprintf("\tif len(in.%s) > %d {\n\t\t_addErr(%q, \"must contain at most %d item(s)\")\n\t}\n", fld.Name, n, fld.JSONName, n))
 			case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
-				b.WriteString(fmt.Sprintf("\tif in.%s > %d {\n\t\treturn gwanrt.NewValidationError(%q, \"must be at most %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
+				b.WriteString(fmt.Sprintf("\tif in.%s > %d {\n\t\t_addErr(%q, \"must be at most %d\")\n\t}\n", fld.Name, n, fld.JSONName, n))
 			}
 		}
 	}
@@ -304,7 +321,7 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	for _, imp := range explicitImports {
 		impSet[imp] = struct{}{}
 	}
-	if feat.UsesRuntime || hasTx || hasTrace || hasRetry || hasCache || needsRuntimeForInjects(feat.Injects) {
+	if feat.UsesRuntime || hasTx || hasTrace || hasRetry || hasCache || needsRuntimeForInjects(feat.Injects) || strings.Contains(feat.DesugaredUC, "gwanrt.") {
 		impSet["github.com/BawNer/gwan/runtime/gwanrt"] = struct{}{}
 	}
 	if feat.UsesFmt || hasCache {
@@ -542,15 +559,64 @@ func needsRuntimeForInjects(deps []ir.InjectedDep) bool {
 	return false
 }
 
+type diProviderEntry struct {
+	VarName     string
+	PortType    string
+	ImportAlias string
+	ImportPath  string
+	Expr        string
+	External    bool
+	Builtin     string // "", "tx", "cache", "bus", "auth"
+	OptName     string
+	Field       string
+}
+
 func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin.ServerMount) (string, error) {
-	providerByPort := map[string]plugin.DIProvider{}
-	impMap := map[string]string{} // path -> alias
-	for _, p := range providers {
-		providerByPort[p.PortType] = p
-		if p.ImportPath != "" {
-			impMap[p.ImportPath] = p.ImportAlias
+	byPort := map[string]*diProviderEntry{}
+	var portOrder []string
+	upsertProvider := func(e *diProviderEntry) {
+		if existing, ok := byPort[e.PortType]; ok {
+			// Preserve VarName if built-in/canonical, otherwise update.
+			if existing.Builtin != "" && e.Builtin == "" {
+				e.Builtin = existing.Builtin
+				e.VarName = existing.VarName
+			}
+			*existing = *e
+			return
 		}
+		byPort[e.PortType] = e
+		portOrder = append(portOrder, e.PortType)
 	}
+
+	for _, p := range providers {
+		builtin := ""
+		varName := p.VarName
+		switch p.PortType {
+		case "gwanrt.TxManager":
+			builtin = "tx"
+			varName = "txManager"
+		case "gwanrt.CacheStore":
+			builtin = "cache"
+			varName = "cacheStore"
+		case "gwanrt.EventBus":
+			builtin = "bus"
+			varName = "eventBus"
+		case "gwanrt.Authenticator":
+			builtin = "auth"
+			varName = "authenticator"
+		}
+		upsertProvider(&diProviderEntry{
+			VarName:     varName,
+			PortType:    p.PortType,
+			ImportAlias: p.ImportAlias,
+			ImportPath:  p.ImportPath,
+			Expr:        p.Expr,
+			External:    p.External,
+			Builtin:     builtin,
+		})
+	}
+
+	impMap := map[string]string{} // path -> alias
 	for _, m := range mounts {
 		impMap[m.ImportPath] = m.ImportAlias
 	}
@@ -606,34 +672,86 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		}
 	}
 
-	_, hasCustomTx := providerByPort["gwanrt.TxManager"]
-	_, hasCustomCache := providerByPort["gwanrt.CacheStore"]
-	_, hasCustomBus := providerByPort["gwanrt.EventBus"]
-	_, hasCustomAuth := providerByPort["gwanrt.Authenticator"]
+	if needsTx && byPort["gwanrt.TxManager"] == nil {
+		upsertProvider(&diProviderEntry{VarName: "txManager", PortType: "gwanrt.TxManager", Builtin: "tx"})
+	}
+	if needsCache && byPort["gwanrt.CacheStore"] == nil {
+		upsertProvider(&diProviderEntry{VarName: "cacheStore", PortType: "gwanrt.CacheStore", Builtin: "cache"})
+	}
+	if needsBus && byPort["gwanrt.EventBus"] == nil {
+		upsertProvider(&diProviderEntry{VarName: "eventBus", PortType: "gwanrt.EventBus", Builtin: "bus"})
+	}
+	if needsAuth && byPort["gwanrt.Authenticator"] == nil {
+		upsertProvider(&diProviderEntry{VarName: "authenticator", PortType: "gwanrt.Authenticator", Builtin: "auth"})
+	}
 
-	if needsTx && !hasCustomTx {
-		providerByPort["gwanrt.TxManager"] = plugin.DIProvider{VarName: "txManager", PortType: "gwanrt.TxManager"}
+	reservedOpts := map[string]bool{
+		"WithMiddleware":           true,
+		"WithRoute":                true,
+		"WithShutdownHook":         true,
+		"WithErrorWriter":          true,
+		"WithAuthErrorHandler":     true,
+		"WithAuthorizer":           true,
+		"WithRateLimitStore":       true,
+		"WithTrustedProxies":       true,
+		"WithCSRF":                 true,
+		"WithoutDefaultMiddleware": true,
+		"WithoutInternalRoutes":    true,
+		"WithBasePath":             true,
 	}
-	if needsCache && !hasCustomCache {
-		providerByPort["gwanrt.CacheStore"] = plugin.DIProvider{VarName: "cacheStore", PortType: "gwanrt.CacheStore"}
-	}
-	if needsBus && !hasCustomBus {
-		providerByPort["gwanrt.EventBus"] = plugin.DIProvider{VarName: "eventBus", PortType: "gwanrt.EventBus"}
+
+	var orderedProviders []*diProviderEntry
+	needsPorts := hasSubs || needsCron
+	needsOS := false
+	for _, pt := range portOrder {
+		e := byPort[pt]
+		short := e.PortType
+		if idx := strings.LastIndexByte(short, '.'); idx >= 0 {
+			short = short[idx+1:]
+		}
+		optBase := "With" + strings.ToUpper(short[:1]) + short[1:]
+		optName := optBase
+		for suffix := 2; reservedOpts[optName]; suffix++ {
+			optName = fmt.Sprintf("%s%d", optBase, suffix)
+		}
+		reservedOpts[optName] = true
+		e.OptName = optName
+		e.Field = "prov" + strings.TrimPrefix(optName, "With")
+		orderedProviders = append(orderedProviders, e)
+
+		if strings.HasPrefix(e.PortType, "ports.") {
+			needsPorts = true
+		}
+		if e.ImportPath != "" {
+			pkgIdent := path.Base(e.ImportPath)
+			if e.ImportAlias != "" {
+				pkgIdent = e.ImportAlias
+			}
+			if (!e.External && e.Expr != "") || strings.HasPrefix(e.PortType, pkgIdent+".") {
+				impMap[e.ImportPath] = e.ImportAlias
+			}
+		}
+		if e.Builtin == "auth" && !e.External && e.Expr == "" {
+			needsOS = true
+		}
 	}
 
 	impMap["context"] = ""
 	impMap["net/http"] = ""
+	impMap["net/netip"] = ""
+	impMap["strings"] = ""
 	impMap["github.com/BawNer/gwan/runtime/gwanrt"] = ""
+	if needsPorts {
+		impMap[path.Join(proj.ModulePath, proj.OutDir, "ports")] = ""
+	}
 	if hasSubs {
 		impMap["encoding/json"] = ""
 		impMap["log/slog"] = ""
-		impMap[path.Join(proj.ModulePath, proj.OutDir, "ports")] = ""
 	}
 	if needsCron {
 		impMap["time"] = ""
-		impMap[path.Join(proj.ModulePath, proj.OutDir, "ports")] = ""
 	}
-	if needsAuth && !hasCustomAuth {
+	if needsOS {
 		impMap["os"] = ""
 	}
 
@@ -662,12 +780,25 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 }
 
 type appOptions struct {
-	middlewares   []func(http.Handler) http.Handler
-	extraRoutes   []extraRoute
-	shutdownHooks []func(context.Context) error
-}
+	middlewares              []func(http.Handler) http.Handler
+	extraRoutes              []extraRoute
+	shutdownHooks            []func(context.Context) error
+	errorWriter              gwanrt.ErrorWriter
+	authErrorHandler         gwanrt.ErrorWriter
+	authorizer               gwanrt.Authorizer
+	rateLimitStore           gwanrt.RateLimitStore
+	trustedProxies           []netip.Prefix
+	csrfConfig               *gwanrt.CSRFConfig
+	disableDefaultMiddleware bool
+	disableInternalRoutes    bool
+	basePath                 string
+`)
+	for _, e := range orderedProviders {
+		b.WriteString(fmt.Sprintf("\t%s %s\n", e.Field, e.PortType))
+	}
+	b.WriteString(`}
 
-// AppOption customizes BuildApp with escape-hatch middleware, routes, or shutdown hooks.
+// AppOption customizes BuildApp with escape-hatch middleware, routes, runtime providers, or shutdown hooks.
 type AppOption func(*appOptions)
 
 func WithMiddleware(mw func(http.Handler) http.Handler) AppOption {
@@ -694,14 +825,80 @@ func WithShutdownHook(fn func(context.Context) error) AppOption {
 	}
 }
 
-type App struct {
+func WithErrorWriter(ew gwanrt.ErrorWriter) AppOption {
+	return func(o *appOptions) {
+		o.errorWriter = ew
+	}
+}
+
+func WithAuthErrorHandler(ew gwanrt.ErrorWriter) AppOption {
+	return func(o *appOptions) {
+		o.authErrorHandler = ew
+	}
+}
+
+func WithAuthorizer(a gwanrt.Authorizer) AppOption {
+	return func(o *appOptions) {
+		o.authorizer = a
+	}
+}
+
+func WithRateLimitStore(s gwanrt.RateLimitStore) AppOption {
+	return func(o *appOptions) {
+		o.rateLimitStore = s
+	}
+}
+
+func WithTrustedProxies(cidrs ...string) AppOption {
+	pfxs, err := gwanrt.ParseTrustedProxies(cidrs)
+	if err != nil {
+		panic("di.WithTrustedProxies: " + err.Error())
+	}
+	return func(o *appOptions) {
+		o.trustedProxies = pfxs
+	}
+}
+
+func WithCSRF(c gwanrt.CSRFConfig) AppOption {
+	cp := c
+	return func(o *appOptions) {
+		o.csrfConfig = &cp
+	}
+}
+
+func WithoutDefaultMiddleware() AppOption {
+	return func(o *appOptions) {
+		o.disableDefaultMiddleware = true
+	}
+}
+
+func WithoutInternalRoutes() AppOption {
+	return func(o *appOptions) {
+		o.disableInternalRoutes = true
+	}
+}
+
+func WithBasePath(prefix string) AppOption {
+	return func(o *appOptions) {
+		o.basePath = prefix
+	}
+}
+
+`)
+	for _, e := range orderedProviders {
+		b.WriteString(fmt.Sprintf("func %s(v %s) AppOption {\n", e.OptName, e.PortType))
+		b.WriteString(fmt.Sprintf("\treturn func(o *appOptions) { o.%s = v }\n", e.Field))
+		b.WriteString("}\n\n")
+	}
+
+	b.WriteString(`type App struct {
 	Handler      http.Handler
 	StartWorkers func(context.Context)
 	Close        func(context.Context) error
 }
 
-func BuildHandler() http.Handler {
-	return BuildApp().Handler
+func BuildHandler(opts ...AppOption) http.Handler {
+	return BuildApp(opts...).Handler
 }
 
 func BuildApp(opts ...AppOption) *App {
@@ -712,22 +909,48 @@ func BuildApp(opts ...AppOption) *App {
 		}
 	}
 `)
-	if needsTx && !hasCustomTx {
-		b.WriteString("\tvar txManager gwanrt.TxManager = gwanrt.NoopTxManager{}\n")
-	}
-	if needsCache && !hasCustomCache {
-		b.WriteString("\tvar cacheStore gwanrt.CacheStore = gwanrt.NewMemoryCache()\n")
-	}
-	if needsBus && !hasCustomBus {
-		b.WriteString("\tvar eventBus gwanrt.EventBus = gwanrt.NewMemoryEventBus()\n")
-	}
-	if needsAuth && !hasCustomAuth {
-		b.WriteString("\tauthSecret := os.Getenv(\"GWAN_JWT_SECRET\")\n")
-		b.WriteString("\tif authSecret == \"\" {\n\t\tauthSecret = \"gwan-dev-secret\"\n\t}\n")
-		b.WriteString("\tvar authenticator gwanrt.Authenticator = gwanrt.NewBearerAuthenticator(authSecret)\n")
-	}
-	for _, p := range providers {
-		b.WriteString(fmt.Sprintf("\t%s := %s\n", p.VarName, p.Expr))
+
+	for _, e := range orderedProviders {
+		b.WriteString(fmt.Sprintf("\tvar %s %s\n", e.VarName, e.PortType))
+		b.WriteString(fmt.Sprintf("\tif cfg.%s != nil {\n", e.Field))
+		b.WriteString(fmt.Sprintf("\t\t%s = cfg.%s\n", e.VarName, e.Field))
+		b.WriteString("\t} else {\n")
+		if e.Expr != "" && !e.External {
+			b.WriteString(fmt.Sprintf("\t\t%s = %s\n", e.VarName, e.Expr))
+		} else {
+			switch e.Builtin {
+			case "tx":
+				if e.External {
+					b.WriteString(fmt.Sprintf("\t\tpanic(\"gwan di: missing required external dependency for %s; pass di.%s(...) to di.BuildApp(...)\")\n", e.PortType, e.OptName))
+				} else {
+					b.WriteString(fmt.Sprintf("\t\t%s = gwanrt.NoopTxManager{}\n", e.VarName))
+				}
+			case "cache":
+				if e.External {
+					b.WriteString(fmt.Sprintf("\t\tpanic(\"gwan di: missing required external dependency for %s; pass di.%s(...) to di.BuildApp(...)\")\n", e.PortType, e.OptName))
+				} else {
+					b.WriteString(fmt.Sprintf("\t\t%s = gwanrt.NewMemoryCache()\n", e.VarName))
+				}
+			case "bus":
+				if e.External {
+					b.WriteString(fmt.Sprintf("\t\tpanic(\"gwan di: missing required external dependency for %s; pass di.%s(...) to di.BuildApp(...)\")\n", e.PortType, e.OptName))
+				} else {
+					b.WriteString(fmt.Sprintf("\t\t%s = gwanrt.NewMemoryEventBus()\n", e.VarName))
+				}
+			case "auth":
+				if e.External {
+					b.WriteString(fmt.Sprintf("\t\tpanic(\"gwan di: missing required external dependency for %s; pass di.%s(...) to di.BuildApp(...)\")\n", e.PortType, e.OptName))
+				} else {
+					b.WriteString("\t\tauthSecret := os.Getenv(\"GWAN_JWT_SECRET\")\n")
+					b.WriteString("\t\tif authSecret == \"\" {\n\t\t\tauthSecret = \"gwan-dev-secret\"\n\t\t}\n")
+					b.WriteString(fmt.Sprintf("\t\t%s = gwanrt.NewBearerAuthenticator(authSecret)\n", e.VarName))
+				}
+			default:
+				b.WriteString(fmt.Sprintf("\t\tpanic(\"gwan di: missing required external dependency for %s; pass di.%s(...) to di.BuildApp(...)\")\n", e.PortType, e.OptName))
+			}
+		}
+		b.WriteString("\t}\n")
+		b.WriteString(fmt.Sprintf("\t_ = %s\n", e.VarName))
 	}
 
 	var routedUCVars []string
@@ -758,7 +981,7 @@ func BuildApp(opts ...AppOption) *App {
 			args = append(args, "cacheStore")
 		}
 		for _, dep := range f.Injects {
-			prov, ok := providerByPort[dep.Type]
+			prov, ok := byPort[dep.Type]
 			if !ok {
 				return "", fmt.Errorf("%s:%d: unresolved inject[%s]() dependency — no plugin provides %s",
 					f.RelPath, dep.Line, dep.Type, dep.Type)
@@ -799,15 +1022,32 @@ func BuildApp(opts ...AppOption) *App {
 		}
 	}
 
+	b.WriteString(`	httpCfg := gwanrt.HTTPMuxConfig{
+		ErrorWriter:           cfg.errorWriter,
+		AuthErrorHandler:      cfg.authErrorHandler,
+		Authorizer:            cfg.authorizer,
+		RateLimitStore:        cfg.rateLimitStore,
+		TrustedProxies:        cfg.trustedProxies,
+		DisableInternalRoutes: cfg.disableInternalRoutes,
+	}
+	_ = httpCfg
+`)
+
 	selectVars := func(m plugin.ServerMount) []string {
 		if m.FeatureSelector == "rpc" {
 			return rpcUCVars
 		}
 		return routedUCVars
 	}
+	callMount := func(m plugin.ServerMount, vars []string) string {
+		if m.CallBuilderWithConfig != nil {
+			return m.CallBuilderWithConfig("httpCfg", vars)
+		}
+		return m.CallBuilder(vars)
+	}
 
 	if len(mounts) == 1 {
-		b.WriteString(fmt.Sprintf("\tvar baseHandler http.Handler = %s\n", mounts[0].CallBuilder(selectVars(mounts[0]))))
+		b.WriteString(fmt.Sprintf("\tvar baseHandler http.Handler = %s\n", callMount(mounts[0], selectVars(mounts[0]))))
 	} else if len(mounts) > 1 {
 		b.WriteString("\trootMux := http.NewServeMux()\n")
 		for _, m := range mounts {
@@ -815,7 +1055,7 @@ func BuildApp(opts ...AppOption) *App {
 			if prefix == "" {
 				prefix = "/"
 			}
-			b.WriteString(fmt.Sprintf("\trootMux.Handle(%q, %s)\n", prefix, m.CallBuilder(selectVars(m))))
+			b.WriteString(fmt.Sprintf("\trootMux.Handle(%q, %s)\n", prefix, callMount(m, selectVars(m))))
 		}
 		b.WriteString("\tvar baseHandler http.Handler = rootMux\n")
 	} else {
@@ -830,10 +1070,26 @@ func BuildApp(opts ...AppOption) *App {
 		}
 		baseHandler = extMux
 	}
-	mws := []func(http.Handler) http.Handler{
-		gwanrt.RequestIDMiddleware,
-		gwanrt.RecoveryMiddleware,
-		gwanrt.AccessLogMiddleware,
+	if bp := strings.TrimRight(strings.TrimSpace(cfg.basePath), "/"); bp != "" && bp != "/" {
+		if !strings.HasPrefix(bp, "/") {
+			bp = "/" + bp
+		}
+		baseHandler = http.StripPrefix(bp, baseHandler)
+	}
+	var mws []func(http.Handler) http.Handler
+	if !cfg.disableDefaultMiddleware {
+		mws = append(mws,
+			gwanrt.RequestIDMiddleware,
+			gwanrt.RecoveryMiddlewareWithErrorWriter(cfg.errorWriter),
+			gwanrt.AccessLogMiddleware,
+		)
+	}
+	if cfg.csrfConfig != nil {
+		csrfCfg := *cfg.csrfConfig
+		if csrfCfg.ErrorWriter == nil {
+			csrfCfg.ErrorWriter = cfg.errorWriter
+		}
+		mws = append(mws, gwanrt.CSRFMiddleware(csrfCfg))
 	}
 `)
 	for _, mw := range proj.CustomMiddlewares {

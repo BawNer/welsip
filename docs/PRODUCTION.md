@@ -1,16 +1,17 @@
-# Production Guide (`gwan` v1.0)
+# Production Guide (`gwan` v1.1)
 
 ## 1. Built-in Production Middleware
-Every server built via `di.BuildApp()` automatically wraps its HTTP handler with:
+Every server built via `di.BuildApp()` automatically wraps its HTTP handler with (unless `di.WithoutDefaultMiddleware()` is passed for embedded router mounting):
 1. `gwanrt.RequestIDMiddleware` — preserves incoming `X-Request-ID` or generates a 16-byte random hex ID, sets the response header, and binds it to `ctx` (`gwanrt.RequestIDFromCtx(ctx)`).
-2. `gwanrt.RecoveryMiddleware` — recovers panics, logs structured stack traces with `request_id`, and returns a JSON HTTP `500` (`code: "INTERNAL_ERROR"`).
+2. `gwanrt.RecoveryMiddlewareWithErrorWriter` — recovers panics, logs structured stack traces with `request_id`, and delegates to `WithErrorWriter` (or returns JSON `500` `INTERNAL_ERROR`).
 3. `gwanrt.AccessLogMiddleware` — logs `method`, `path`, `status`, `duration_ms`, and `request_id` via `slog`.
+4. Optional `gwanrt.CSRFMiddleware` (enabled via `di.WithCSRF(...)`) — Fetch Metadata + Origin CSRF protection (`http.CrossOriginProtection` on Go 1.25+, stdlib equivalent on Go 1.24).
 
 ## 2. Escape Hatches: Custom Go Packages & `AppOption`
-For the 10% of endpoints or infrastructure that belong in plain Go rather than `.gwan` DSL:
+For custom DB/cache stacks (`pgxpool` + `sqlc`, Redis) or embedding into existing routers — see the full [Incremental Embedding & Production Adapter Guide](EMBEDDING.md).
 
-### Custom DI Providers & Middleware (`gwan.json`)
-Register any Go package as a DI provider (to satisfy `inject[custom.Port]()` or override built-in `gwanrt.TxManager` / `CacheStore` / `EventBus` / `Authenticator`):
+### Custom / External DI Providers & Middleware (`gwan.json`)
+Register any Go package as a DI provider (to satisfy `inject[custom.Port]()` or override built-in `gwanrt.TxManager` / `CacheStore` / `EventBus` / `Authenticator`). Mark runtime-injected ports with `"external": true` so `di.BuildApp(di.With<Port>(impl))` wires them without globals:
 ```json
 {
   "module": "my-service",
@@ -18,7 +19,7 @@ Register any Go package as a DI provider (to satisfy `inject[custom.Port]()` or 
     {
       "port": "custom.BillingClient",
       "import": "my-service/pkg/billing",
-      "expr": "billing.NewClientFromEnv()"
+      "external": true
     }
   ],
   "middleware": [
@@ -34,6 +35,13 @@ Register any Go package as a DI provider (to satisfy `inject[custom.Port]()` or 
 When embedding `di.BuildApp` in your own `main.go`:
 ```go
 app := di.BuildApp(
+  di.WithBillingClient(billingClient),
+  di.WithRateLimitStore(redisLimiter),
+  di.WithTrustedProxies("10.0.0.0/8"),
+  di.WithErrorWriter(customErrorWriter),
+  di.WithAuthErrorHandler(clearCookieOn401),
+  di.WithAuthorizer(resourceAuthorizer),
+  di.WithCSRF(gwanrt.CSRFConfig{TrustedOrigins: []string{"https://app.example.com"}}),
   di.WithRoute("GET /ws", wsHandler),
   di.WithMiddleware(customAuthMW),
   di.WithShutdownHook(func(ctx context.Context) error {

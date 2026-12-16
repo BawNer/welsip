@@ -42,6 +42,23 @@ func ClaimsFromCtx(ctx context.Context) (*Claims, bool) {
 	return c, ok && c != nil
 }
 
+// Authorizer evaluates whether authenticated claims satisfy a route auth rule (including resource-scoped rules).
+type Authorizer interface {
+	Authorize(ctx context.Context, claims *Claims, rule string, r *http.Request) error
+}
+
+// AuthorizerFunc adapts an ordinary function into an Authorizer.
+type AuthorizerFunc func(ctx context.Context, claims *Claims, rule string, r *http.Request) error
+
+func (fn AuthorizerFunc) Authorize(ctx context.Context, claims *Claims, rule string, r *http.Request) error {
+	return fn(ctx, claims, rule, r)
+}
+
+// DefaultAuthorizer delegates role enforcement to RequireRole.
+var DefaultAuthorizer Authorizer = AuthorizerFunc(func(_ context.Context, claims *Claims, rule string, _ *http.Request) error {
+	return RequireRole(claims, rule)
+})
+
 // RequireRole checks that claims contains the required role (empty role allows any authenticated user).
 func RequireRole(c *Claims, role string) error {
 	if c == nil {

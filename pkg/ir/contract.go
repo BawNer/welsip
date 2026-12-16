@@ -177,13 +177,41 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 			return nil, fmt.Errorf("%s:%d: %w", file, blk.TagLine, err)
 		}
 	}
+	rateLimitBy := strings.ToLower(strings.TrimSpace(blk.Attrs["rateLimitBy"]))
+	switch rateLimitBy {
+	case "", "ip", "user", "user_or_ip":
+	default:
+		return nil, fmt.Errorf("%s:%d: invalid <route> rateLimitBy %q (expected ip, user, or user_or_ip)", file, blk.TagLine, rateLimitBy)
+	}
+	content := strings.ToLower(strings.TrimSpace(blk.Attrs["content"]))
+	switch content {
+	case "", "json", "multipart":
+	default:
+		return nil, fmt.Errorf("%s:%d: invalid <route> content %q (expected json or multipart)", file, blk.TagLine, content)
+	}
+	maxMemory := strings.TrimSpace(blk.Attrs["maxMemory"])
+	if maxMemory != "" {
+		if _, err := gwanrt.ParseSizeBytes(maxMemory); err != nil {
+			return nil, fmt.Errorf("%s:%d: invalid <route> maxMemory %q: %w", file, blk.TagLine, maxMemory, err)
+		}
+	}
+	response := strings.ToLower(strings.TrimSpace(blk.Attrs["response"]))
+	switch response {
+	case "", "json", "stream":
+	default:
+		return nil, fmt.Errorf("%s:%d: invalid <route> response %q (expected json or stream)", file, blk.TagLine, response)
+	}
 	return &Route{
-		Method:    method,
-		Path:      path,
-		Status:    status,
-		Auth:      strings.TrimSpace(blk.Attrs["auth"]),
-		RateLimit: rateLimit,
-		Line:      blk.TagLine,
+		Method:      method,
+		Path:        path,
+		Status:      status,
+		Auth:        strings.TrimSpace(blk.Attrs["auth"]),
+		RateLimit:   rateLimit,
+		RateLimitBy: rateLimitBy,
+		Content:     content,
+		MaxMemory:   maxMemory,
+		Response:    response,
+		Line:        blk.TagLine,
 	}, nil
 }
 
@@ -315,6 +343,9 @@ func parseFields(file, content string, startLine int) ([]Field, []string, error)
 func detectImports(typ string, set map[string]struct{}) {
 	if strings.Contains(typ, "time.") {
 		set["time"] = struct{}{}
+	}
+	if strings.Contains(typ, "gwanrt.") {
+		set["github.com/BawNer/gwan/runtime/gwanrt"] = struct{}{}
 	}
 }
 

@@ -54,6 +54,7 @@ gwan version                           # Print version
 - [Architecture & Compiler Pipeline](docs/ARCHITECTURE.md)
 - [`.gwan` SFC Syntax Reference](docs/SYNTAX.md)
 - [Production Guide (Escape Hatches, Probes, Metrics, Migrations)](docs/PRODUCTION.md)
+- [Incremental Embedding & External Adapter Guide (Gin/chi, pgx/sqlc, Redis, CSRF)](docs/EMBEDDING.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Quickstart (`examples/orders`)

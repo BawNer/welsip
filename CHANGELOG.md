@@ -2,6 +2,14 @@
 
 All notable changes to **gwan** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.1.0 — 2026-12-16
+- **Custom Error Format & Multi-Field Errors (`gwanrt`, `httpstd`, `rpc`)**: Added `ErrorWriter`, `di.WithErrorWriter`, `RecoveryMiddlewareWithErrorWriter`, `Fields map[string]string` on `DomainError`/`ValidationError`, immutable `DomainError.WithField`/`WithFields`/`WithMessage`, and multi-field aggregation in generated `Input.Validate()`.
+- **Dynamic Status, Headers, Cookies, Multipart & Streaming**: Added `ResponseMeta` context helpers (`gwanrt.SetStatus`, `SetHeader`, `AddHeader`, `SetCookie`, `ClearCookie`, `SetStream`), `<route content="multipart" maxMemory="32MB" />` with `*gwanrt.UploadedFile` (`@from("file.*")`, `@from("form.*")`), and `<route response="stream" />` with matching OpenAPI schemas.
+- **Production Rate Limiting**: Added `gwanrt.RateLimitStore` interface (`di.WithRateLimitStore`), TTL eviction `Sweep`/`StartCleanup` on `MemoryRateLimitStore`, `X-RateLimit-*` / `Retry-After` headers, `rateLimitBy="ip|user|user_or_ip"`, and CIDR-checked `di.WithTrustedProxies` (`ClientIPWithTrustedProxies`).
+- **Typed Runtime DI (`di.BuildApp`)**: Generated `di.With<Port>(impl)` options for all plugin/custom/built-in providers plus `"external": true` provider declarations in `gwan.json` for `pgxpool` + `sqlc` / Redis runtime injection without globals.
+- **Resource-Scoped Auth, Cookie Clearing & CSRF**: Added `gwanrt.Authorizer` (`di.WithAuthorizer`), `di.WithAuthErrorHandler` (e.g. clearing stale cookies on `401`), and `gwanrt.CSRFMiddleware` (`di.WithCSRF`) backed by `http.CrossOriginProtection` on Go 1.25+ and stdlib Fetch Metadata on Go 1.24.
+- **Incremental Router Embedding**: Added `di.WithoutDefaultMiddleware()`, `di.WithoutInternalRoutes()`, `di.WithBasePath(prefix)`, variadic `di.BuildHandler(opts ...AppOption)`, and [docs/EMBEDDING.md](docs/EMBEDDING.md).
+
 ## v1.0.0 — 2026-12-16
 - **Production Middleware Stack (`gwanrt`)**: `RequestIDMiddleware`, `RecoveryMiddleware`, `AccessLogMiddleware`, and `Chain` wired automatically in `di.BuildApp`.
 - **Custom Go Escape Hatches**: `providers` and `middleware` in `gwan.json` plus `di.WithMiddleware`, `di.WithRoute`, `di.WithShutdownHook`, and `App.Close(ctx)` lifecycle cleanup.

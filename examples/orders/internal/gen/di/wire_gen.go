@@ -7,6 +7,7 @@ import (
 	"github.com/BawNer/gwan/runtime/gwanrt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	httpstd "orders/internal/gen/adapters/httpstd"
 	memstore "orders/internal/gen/adapters/memstore"
 	rpcadapter "orders/internal/gen/adapters/rpc"
@@ -15,6 +16,7 @@ import (
 	uc_orders_get "orders/internal/gen/usecase/orders_get"
 	uc_orders_list "orders/internal/gen/usecase/orders_list"
 	uc_orders_on_created "orders/internal/gen/usecase/orders_on_created"
+	"strings"
 )
 
 type extraRoute struct {
@@ -23,12 +25,25 @@ type extraRoute struct {
 }
 
 type appOptions struct {
-	middlewares   []func(http.Handler) http.Handler
-	extraRoutes   []extraRoute
-	shutdownHooks []func(context.Context) error
+	middlewares              []func(http.Handler) http.Handler
+	extraRoutes              []extraRoute
+	shutdownHooks            []func(context.Context) error
+	errorWriter              gwanrt.ErrorWriter
+	authErrorHandler         gwanrt.ErrorWriter
+	authorizer               gwanrt.Authorizer
+	rateLimitStore           gwanrt.RateLimitStore
+	trustedProxies           []netip.Prefix
+	csrfConfig               *gwanrt.CSRFConfig
+	disableDefaultMiddleware bool
+	disableInternalRoutes    bool
+	basePath                 string
+	provOrdersRepo           ports.OrdersRepo
+	provTxManager            gwanrt.TxManager
+	provCacheStore           gwanrt.CacheStore
+	provEventBus             gwanrt.EventBus
 }
 
-// AppOption customizes BuildApp with escape-hatch middleware, routes, or shutdown hooks.
+// AppOption customizes BuildApp with escape-hatch middleware, routes, runtime providers, or shutdown hooks.
 type AppOption func(*appOptions)
 
 func WithMiddleware(mw func(http.Handler) http.Handler) AppOption {
@@ -55,14 +70,89 @@ func WithShutdownHook(fn func(context.Context) error) AppOption {
 	}
 }
 
+func WithErrorWriter(ew gwanrt.ErrorWriter) AppOption {
+	return func(o *appOptions) {
+		o.errorWriter = ew
+	}
+}
+
+func WithAuthErrorHandler(ew gwanrt.ErrorWriter) AppOption {
+	return func(o *appOptions) {
+		o.authErrorHandler = ew
+	}
+}
+
+func WithAuthorizer(a gwanrt.Authorizer) AppOption {
+	return func(o *appOptions) {
+		o.authorizer = a
+	}
+}
+
+func WithRateLimitStore(s gwanrt.RateLimitStore) AppOption {
+	return func(o *appOptions) {
+		o.rateLimitStore = s
+	}
+}
+
+func WithTrustedProxies(cidrs ...string) AppOption {
+	pfxs, err := gwanrt.ParseTrustedProxies(cidrs)
+	if err != nil {
+		panic("di.WithTrustedProxies: " + err.Error())
+	}
+	return func(o *appOptions) {
+		o.trustedProxies = pfxs
+	}
+}
+
+func WithCSRF(c gwanrt.CSRFConfig) AppOption {
+	cp := c
+	return func(o *appOptions) {
+		o.csrfConfig = &cp
+	}
+}
+
+func WithoutDefaultMiddleware() AppOption {
+	return func(o *appOptions) {
+		o.disableDefaultMiddleware = true
+	}
+}
+
+func WithoutInternalRoutes() AppOption {
+	return func(o *appOptions) {
+		o.disableInternalRoutes = true
+	}
+}
+
+func WithBasePath(prefix string) AppOption {
+	return func(o *appOptions) {
+		o.basePath = prefix
+	}
+}
+
+func WithOrdersRepo(v ports.OrdersRepo) AppOption {
+	return func(o *appOptions) { o.provOrdersRepo = v }
+}
+
+func WithTxManager(v gwanrt.TxManager) AppOption {
+	return func(o *appOptions) { o.provTxManager = v }
+}
+
+func WithCacheStore(v gwanrt.CacheStore) AppOption {
+	return func(o *appOptions) { o.provCacheStore = v }
+}
+
+func WithEventBus(v gwanrt.EventBus) AppOption {
+	return func(o *appOptions) { o.provEventBus = v }
+}
+
 type App struct {
 	Handler      http.Handler
 	StartWorkers func(context.Context)
 	Close        func(context.Context) error
 }
 
-func BuildHandler() http.Handler {
-	return BuildApp().Handler
+func BuildHandler(opts ...AppOption) http.Handler {
+	return BuildApp(opts...).Handler
 }
 
 func BuildApp(opts ...AppOption) *App {
@@ -72,10 +162,34 @@ func BuildApp(opts ...AppOption) *App {
 			opt(cfg)
 		}
 	}
-	var txManager gwanrt.TxManager = gwanrt.NoopTxManager{}
-	var cacheStore gwanrt.CacheStore = gwanrt.NewMemoryCache()
-	var eventBus gwanrt.EventBus = gwanrt.NewMemoryEventBus()
-	ordersRepo := memstore.NewOrdersRepo()
+	var ordersRepo ports.OrdersRepo
+	if cfg.provOrdersRepo != nil {
+		ordersRepo = cfg.provOrdersRepo
+	} else {
+		ordersRepo = memstore.NewOrdersRepo()
+	}
+	_ = ordersRepo
+	var txManager gwanrt.TxManager
+	if cfg.provTxManager != nil {
+		txManager = cfg.provTxManager
+	} else {
+		txManager = gwanrt.NoopTxManager{}
+	}
+	_ = txManager
+	var cacheStore gwanrt.CacheStore
+	if cfg.provCacheStore != nil {
+		cacheStore = cfg.provCacheStore
+	} else {
+		cacheStore = gwanrt.NewMemoryCache()
+	}
+	_ = cacheStore
+	var eventBus gwanrt.EventBus
+	if cfg.provEventBus != nil {
+		eventBus = cfg.provEventBus
+	} else {
+		eventBus = gwanrt.NewMemoryEventBus()
+	}
+	_ = eventBus
 	ordersCreateUC := uc_orders_create.New(txManager, ordersRepo, eventBus)
 	ordersGetUC := uc_orders_get.New(cacheStore, ordersRepo)
 	ordersListUC := uc_orders_list.New(ordersRepo)
@@ -93,9 +207,18 @@ func BuildApp(opts ...AppOption) *App {
 		}
 		return nil
 	})
+	httpCfg := gwanrt.HTTPMuxConfig{
+		ErrorWriter:           cfg.errorWriter,
+		AuthErrorHandler:      cfg.authErrorHandler,
+		Authorizer:            cfg.authorizer,
+		RateLimitStore:        cfg.rateLimitStore,
+		TrustedProxies:        cfg.trustedProxies,
+		DisableInternalRoutes: cfg.disableInternalRoutes,
+	}
+	_ = httpCfg
 	rootMux := http.NewServeMux()
-	rootMux.Handle("/", httpstd.NewMux(ordersCreateUC, ordersGetUC, ordersListUC))
-	rootMux.Handle("/rpc/", rpcadapter.NewMux(ordersCreateUC, ordersGetUC))
+	rootMux.Handle("/", httpstd.NewMuxWithConfig(httpCfg, ordersCreateUC, ordersGetUC, ordersListUC))
+	rootMux.Handle("/rpc/", rpcadapter.NewMuxWithConfig(httpCfg, ordersCreateUC, ordersGetUC))
 	var baseHandler http.Handler = rootMux
 	if len(cfg.extraRoutes) > 0 {
 		extMux := http.NewServeMux()
@@ -105,10 +228,26 @@ func BuildApp(opts ...AppOption) *App {
 		}
 		baseHandler = extMux
 	}
-	mws := []func(http.Handler) http.Handler{
-		gwanrt.RequestIDMiddleware,
-		gwanrt.RecoveryMiddleware,
-		gwanrt.AccessLogMiddleware,
+	if bp := strings.TrimRight(strings.TrimSpace(cfg.basePath), "/"); bp != "" && bp != "/" {
+		if !strings.HasPrefix(bp, "/") {
+			bp = "/" + bp
+		}
+		baseHandler = http.StripPrefix(bp, baseHandler)
+	}
+	var mws []func(http.Handler) http.Handler
+	if !cfg.disableDefaultMiddleware {
+		mws = append(mws,
+			gwanrt.RequestIDMiddleware,
+			gwanrt.RecoveryMiddlewareWithErrorWriter(cfg.errorWriter),
+			gwanrt.AccessLogMiddleware,
+		)
+	}
+	if cfg.csrfConfig != nil {
+		csrfCfg := *cfg.csrfConfig
+		if csrfCfg.ErrorWriter == nil {
+			csrfCfg.ErrorWriter = cfg.errorWriter
+		}
+		mws = append(mws, gwanrt.CSRFMiddleware(csrfCfg))
 	}
 	mws = append(mws, cfg.middlewares...)
 	finalHandler := gwanrt.Chain(baseHandler, mws...)

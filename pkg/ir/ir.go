@@ -18,10 +18,11 @@ type Project struct {
 
 // CustomProvider configures an escape-hatch Go dependency in gwan.json.
 type CustomProvider struct {
-	Port   string `json:"port"`
-	Import string `json:"import"`
-	Alias  string `json:"alias,omitempty"`
-	Expr   string `json:"expr"`
+	Port     string `json:"port"`
+	Import   string `json:"import"`
+	Alias    string `json:"alias,omitempty"`
+	Expr     string `json:"expr"`
+	External bool   `json:"external,omitempty"`
 }
 
 // CustomMiddleware configures an escape-hatch HTTP middleware in gwan.json.
@@ -108,12 +109,16 @@ type Feature struct {
 
 // Route represents <route method="..." path="..." status="..." auth="..." rateLimit="..." />.
 type Route struct {
-	Method    string
-	Path      string
-	Status    int
-	Auth      string
-	RateLimit string
-	Line      int
+	Method      string
+	Path        string
+	Status      int
+	Auth        string
+	RateLimit   string
+	RateLimitBy string
+	Content     string
+	MaxMemory   string
+	Response    string
+	Line        int
 }
 
 // CronDef represents <cron every="1m" />.

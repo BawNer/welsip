@@ -3,7 +3,9 @@ package gwanrt
 import (
 	"context"
 	"database/sql"
+	"io"
 	"net/http"
+	"net/netip"
 	"testing"
 	"time"
 )
@@ -55,8 +57,28 @@ func TestRuntimeAPICompatibilityContract(t *testing.T) {
 
 	var _ func(http.Handler) http.Handler = RequestIDMiddleware
 	var _ func(http.Handler) http.Handler = RecoveryMiddleware
+	var _ func(ErrorWriter) func(http.Handler) http.Handler = RecoveryMiddlewareWithErrorWriter
 	var _ func(http.Handler) http.Handler = AccessLogMiddleware
 	var _ func(http.Handler, ...func(http.Handler) http.Handler) http.Handler = Chain
 	var _ func(context.Context) string = RequestIDFromCtx
+
+	// v1.1.0 API contracts
+	var _ func(map[string]string) *ValidationError = NewValidationErrors
+	var _ ErrorWriter = DefaultErrorWriter
+	var _ Authorizer = DefaultAuthorizer
+	var _ RateLimitStore = NewMemoryRateLimitStore()
+	var _ func([]string) ([]netip.Prefix, error) = ParseTrustedProxies
+	var _ func(*http.Request, []netip.Prefix) string = ClientIPWithTrustedProxies
+	var _ func([]netip.Prefix) RateLimitKeyFunc = RateLimitKeyByIP
+	var _ func([]netip.Prefix) RateLimitKeyFunc = RateLimitKeyByUserOrIP
+	var _ func(CSRFConfig) func(http.Handler) http.Handler = CSRFMiddleware
+	var _ func(context.Context, int) = SetStatus
+	var _ func(context.Context, string, string) = SetHeader
+	var _ func(context.Context, Cookie) = SetCookie
+	var _ func(context.Context, string, string) = ClearCookie
+	var _ func(context.Context, string, string, io.Reader) = SetStream
+	var _ func(*http.Request, string) (*UploadedFile, error) = ParseMultipartFile
+	var _ func(string) (int64, error) = ParseSizeBytes
+	_ = HTTPMuxConfig{}
 	_ = ctx
 }

@@ -50,12 +50,18 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 			b.WriteString(fmt.Sprintf("    %s:\n", method))
 			b.WriteString(fmt.Sprintf("      operationId: %s\n", f.Name))
 
-			// Path/query/header params
+			// Path/query/header params and requestBody fields
 			var params []ir.Field
 			var bodyFields []ir.Field
+			isMP := f.Route.Content == "multipart"
 			if f.Contract != nil {
 				for _, fld := range f.Contract.Input {
-					if fld.From != "" {
+					if strings.HasPrefix(fld.From, "file.") || strings.HasPrefix(fld.From, "form.") {
+						isMP = true
+						bodyFields = append(bodyFields, fld)
+					} else if strings.HasPrefix(fld.From, "auth.") {
+						continue
+					} else if fld.From != "" {
 						params = append(params, fld)
 					} else {
 						bodyFields = append(bodyFields, fld)
@@ -86,7 +92,11 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 				b.WriteString("      requestBody:\n")
 				b.WriteString("        required: true\n")
 				b.WriteString("        content:\n")
-				b.WriteString("          application/json:\n")
+				if isMP {
+					b.WriteString("          multipart/form-data:\n")
+				} else {
+					b.WriteString("          application/json:\n")
+				}
 				b.WriteString("            schema:\n")
 				b.WriteString(fmt.Sprintf("              $ref: '#/components/schemas/%sInput'\n", f.Name))
 			}
@@ -94,7 +104,13 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 			b.WriteString("      responses:\n")
 			b.WriteString(fmt.Sprintf("        '%d':\n", f.Route.Status))
 			b.WriteString("          description: Success\n")
-			if f.Contract != nil && len(f.Contract.Output) > 0 {
+			if f.Route.Response == "stream" {
+				b.WriteString("          content:\n")
+				b.WriteString("            application/octet-stream:\n")
+				b.WriteString("              schema:\n")
+				b.WriteString("                type: string\n")
+				b.WriteString("                format: binary\n")
+			} else if f.Contract != nil && len(f.Contract.Output) > 0 {
 				b.WriteString("          content:\n")
 				b.WriteString("            application/json:\n")
 				b.WriteString("              schema:\n")
@@ -117,14 +133,14 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 		}
 		var bodyIn []ir.Field
 		for _, fld := range f.Contract.Input {
-			if fld.From == "" {
+			if fld.From == "" || strings.HasPrefix(fld.From, "file.") || strings.HasPrefix(fld.From, "form.") {
 				bodyIn = append(bodyIn, fld)
 			}
 		}
 		if len(bodyIn) > 0 {
 			writeSchema(&b, f.Name+"Input", bodyIn)
 		}
-		if len(f.Contract.Output) > 0 {
+		if len(f.Contract.Output) > 0 && (f.Route == nil || f.Route.Response != "stream") {
 			writeSchema(&b, f.Name+"Output", f.Contract.Output)
 		}
 	}
@@ -147,7 +163,10 @@ func writeSchema(b *strings.Builder, name string, fields []ir.Field) {
 	var required []string
 	for _, fld := range fields {
 		b.WriteString(fmt.Sprintf("        %s:\n", fld.JSONName))
-		if strings.HasPrefix(fld.Type, "[]") {
+		if strings.Contains(fld.Type, "UploadedFile") || strings.HasPrefix(fld.From, "file.") {
+			b.WriteString("          type: string\n")
+			b.WriteString("          format: binary\n")
+		} else if strings.HasPrefix(fld.Type, "[]") {
 			elem := strings.TrimPrefix(fld.Type, "[]")
 			b.WriteString("          type: array\n")
 			b.WriteString("          items:\n")

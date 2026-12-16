@@ -32,7 +32,7 @@ Pure Go+ domain functions. Cannot import transport or database packages.
 ## Feature Blocks (`features/**/*.gwan`)
 
 ### `<route method="POST" path="/api/v1/orders" status="201" auth="user" rateLimit="120/m" />`
-Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional default success status code (defaults to `200`), optional role-checked Bearer JWT auth (`auth`), and optional per-IP rate limiting (`rateLimit`, e.g. `100/m`, `10/s`).
+Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional default success status code (defaults to `200`, overridable dynamically per request via `gwanrt.SetStatus(ctx, code)`), optional auth rule (`auth` — enforced globally or resource-scoped via `gwanrt.Authorizer`), rate limiting (`rateLimit="100/m"`, `rateLimitBy="ip|user|user_or_ip"`), multipart input (`content="multipart"`, `maxMemory="32MB"`), and streaming output (`response="stream"` via `gwanrt.SetStream`).
 
 ### `<cron every="1m" />` and `<subscribe topic="order.created" />`
 Self-closing tags that wire a feature's `<usecase>` into a background `gwanrt.CronWorker` or `gwanrt.EventBus` subscription.
@@ -42,8 +42,8 @@ Self-closing block handled by the `rpc` plugin. Generates Protobuf v3 schema (`a
 
 ### `<contract>`
 Declares `input { ... }` and `output { ... }` DTO structs with compile-time annotations:
-- `@validate("required")`, `@validate("min=1")` — zero-reflection validation generated into `Input.Validate() error`
-- `@from("path.id")`, `@from("query.status")`, `@from("header.x-request-id")`, `@from("auth.sub")` — parameter and JWT claim binding
+- `@validate("required")`, `@validate("min=1")` — zero-reflection validation collecting all field errors into `Input.Validate() error`
+- `@from("path.id")`, `@from("query.status")`, `@from("header.x-request-id")`, `@from("auth.sub")`, `@from("form.title")`, `@from("file.avatar")` — parameter, claim, form, and multipart `*gwanrt.UploadedFile` binding
 - `@json("custom_name")` — explicit JSON field tag (defaults to `snake_case`)
 
 ### `<store port="OrdersRepo" entity="domain.Order" key="ID" />`

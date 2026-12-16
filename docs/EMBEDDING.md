@@ -1,0 +1,126 @@
+# Incremental Embedding & Production Adapter Guide (`gwan` v1.1)
+
+You do not have to rewrite an existing Go backend to adopt `gwan`. Generated features compile down to a standard `http.Handler` built via `di.BuildApp(...)`, so you can mount new `.gwan` verticals onto an existing router (Gin, chi, `net/http`) and pass existing infrastructure (`*pgxpool.Pool`, `sqlc`, `*redis.Client`) cleanly via typed DI options.
+
+---
+
+## 1. Mounting Under an Existing Router (Gin / chi / `net/http`)
+
+When an outer router already owns request IDs, panic recovery, access logging, `/health`, and its own `openapi.yaml`:
+
+1. Disable `openapi` (and `memstore`/`sqlstore` if using external DB adapters) in `gwan.json`:
+   ```json
+   {
+     "module": "github.com/org/app",
+     "plugins": ["httpstd"],
+     "providers": [
+       { "port": "ports.MessagesRepo", "external": true }
+     ]
+   }
+   ```
+2. Build an embeddable `app` with `WithoutDefaultMiddleware`, `WithoutInternalRoutes`, and `WithBasePath`:
+   ```go
+   gwanApp := di.BuildApp(
+       di.WithoutDefaultMiddleware(),
+       di.WithoutInternalRoutes(),
+       di.WithBasePath("/api/v2"),
+       di.WithMessagesRepo(pgMessagesAdapter),
+       di.WithTxManager(pgxTxManager),
+       di.WithRateLimitStore(redisLimiter),
+       di.WithTrustedProxies("10.0.0.0/8"),
+       di.WithErrorWriter(appErrorWriter),
+       di.WithAuthErrorHandler(clearCookieOn401Writer),
+       di.WithAuthorizer(guildAuthorizer),
+       di.WithCSRF(gwanrt.CSRFConfig{
+           TrustedOrigins: []string{"https://app.example.com"},
+       }),
+   )
+
+   // Gin:
+   router.Any("/api/v2/*any", gin.WrapH(gwanApp.Handler))
+
+   // chi:
+   r.Mount("/api/v2", gwanApp.Handler)
+
+   // stdlib net/http:
+   mux.Handle("/api/v2/", gwanApp.Handler)
+   ```
+
+---
+
+## 2. Wiring `pgx/v5/pgxpool` + `sqlc` (External DI)
+
+Declare `"external": true` on custom/port providers in `gwan.json`. `gwanc` generates typed `di.With<Port>(impl)` options and never requires global singletons (and fails loudly at startup if a required external dependency was omitted).
+
+```go
+// Construct runtime dependencies normally in main.go:
+pool, _ := pgxpool.New(ctx, dsn)
+queries := sqlcgen.New(pool)
+msgRepo := pgadapter.NewMessagesRepo(pool, queries)
+
+app := di.BuildApp(
+    di.WithMessagesRepo(msgRepo),
+    di.WithTxManager(pgadapter.NewTxManager(pool)),
+    di.WithShutdownHook(func(context.Context) error {
+        pool.Close()
+        return nil
+    }),
+)
+```
+
+---
+
+## 3. Custom `ErrorWriter` & Multi-Field Errors
+
+Override the error JSON shape (`gwanrt.ErrorWriter`) via `di.WithErrorWriter(...)` and `di.WithAuthErrorHandler(...)`:
+
+- Compiled `Input.Validate()` aggregates **all** failing fields into `*gwanrt.ValidationError` (`Fields map[string]string`).
+- Usecases can attach multi-field details immutably on domain errors:
+  ```go
+  return Output{}, domain.ErrConflict.WithFields(map[string]string{
+      "nonce": "already used",
+      "body":  "payload differs",
+  })
+  ```
+- Clear expired session cookies inside `WithAuthErrorHandler`:
+  ```go
+  di.WithAuthErrorHandler(func(w http.ResponseWriter, r *http.Request, err error) {
+      http.SetCookie(w, &http.Cookie{Name: "session", MaxAge: -1, Path: "/"})
+      appErrorWriter(w, r, err)
+  })
+  ```
+
+---
+
+## 4. Redis `RateLimitStore`, Keying, & `TrustedProxies`
+
+Implement `gwanrt.RateLimitStore` backed by Redis/Valkey:
+```go
+type RateLimitStore interface {
+    Allow(ctx context.Context, key string, limit int, window time.Duration) (allowed bool, remaining int, resetAt time.Time, err error)
+}
+```
+Pass it with `di.WithRateLimitStore(store)` and configure `di.WithTrustedProxies("10.0.0.0/8", "127.0.0.1")` so spoofed `X-Forwarded-For` headers from untrusted clients are ignored. On `<route>`, choose key strategy via `rateLimitBy="ip|user|user_or_ip"`.
+
+---
+
+## 5. Dynamic Status, Cookies, Headers, Multipart & Streams
+
+Inside `<usecase>`, override HTTP response metadata cleanly through `ctx` without importing `net/http`:
+```go
+if replayed {
+    gwanrt.SetStatus(ctx, 200)
+    gwanrt.SetHeader(ctx, "X-Idempotency-Replayed", "true")
+} else {
+    gwanrt.SetCookie(ctx, gwanrt.Cookie{Name: "sid", Value: sid, HttpOnly: true, SameSite: gwanrt.SameSiteLax})
+}
+```
+- **Multipart uploads**: `<route method="POST" path="/uploads" content="multipart" maxMemory="32MB" />` with `*gwanrt.UploadedFile @from("file.avatar")` and `@from("form.caption")`.
+- **Binary/file downloads**: `<route method="GET" path="/export" response="stream" />` calling `gwanrt.SetStream(ctx, "text/csv", "export.csv", reader)`.
+
+---
+
+## 6. Resource-Scoped Authorization & CSRF
+
+- **Resource-scoped `Authorizer`**: implement `gwanrt.Authorizer` (`Authorize(ctx, claims, rule, r) error`) and pass `di.WithAuthorizer(...)` so `<route auth="guild:admin" />` can check `r.PathValue("guild_id")` against membership/role tables.
+- **CSRF middleware**: enable `di.WithCSRF(gwanrt.CSRFConfig{TrustedOrigins: []string{...}, BypassPatterns: []string{"POST /webhooks/*"}})` to protect cookie-authenticated endpoints using Fetch Metadata / Origin checks (`http.CrossOriginProtection` on Go 1.25+, stdlib equivalent on Go 1.24).

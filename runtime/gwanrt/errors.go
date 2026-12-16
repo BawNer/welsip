@@ -7,9 +7,10 @@ import (
 
 // DomainError represents a typed domain error mapped to an HTTP status code.
 type DomainError struct {
-	Code       string `json:"code"`
-	Message    string `json:"message"`
-	HTTPStatus int    `json:"-"`
+	Code       string            `json:"code"`
+	Message    string            `json:"message"`
+	Fields     map[string]string `json:"fields,omitempty"`
+	HTTPStatus int               `json:"-"`
 }
 
 // NewDomainError constructs a DomainError.
@@ -22,6 +23,52 @@ func NewDomainError(code, msg string, httpStatus int) *DomainError {
 		Message:    msg,
 		HTTPStatus: httpStatus,
 	}
+}
+
+func (e *DomainError) clone() *DomainError {
+	if e == nil {
+		return &DomainError{HTTPStatus: http.StatusBadRequest}
+	}
+	cp := *e
+	if len(e.Fields) > 0 {
+		cp.Fields = make(map[string]string, len(e.Fields))
+		for k, v := range e.Fields {
+			cp.Fields[k] = v
+		}
+	}
+	return &cp
+}
+
+// WithField returns a shallow copy of e with an additional field-level error message.
+func (e *DomainError) WithField(field, msg string) *DomainError {
+	cp := e.clone()
+	if cp.Fields == nil {
+		cp.Fields = make(map[string]string, 1)
+	}
+	cp.Fields[field] = msg
+	return cp
+}
+
+// WithFields returns a shallow copy of e merged with fields.
+func (e *DomainError) WithFields(fields map[string]string) *DomainError {
+	cp := e.clone()
+	if len(fields) == 0 {
+		return cp
+	}
+	if cp.Fields == nil {
+		cp.Fields = make(map[string]string, len(fields))
+	}
+	for k, v := range fields {
+		cp.Fields[k] = v
+	}
+	return cp
+}
+
+// WithMessage returns a shallow copy of e with an overridden message.
+func (e *DomainError) WithMessage(msg string) *DomainError {
+	cp := e.clone()
+	cp.Message = msg
+	return cp
 }
 
 func (e *DomainError) Error() string {

@@ -36,30 +36,42 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// RecoveryMiddlewareWithErrorWriter catches panics in HTTP handlers, logs stack traces with request_id,
+// and delegates error formatting to ew (or emits the default structured JSON 500 response when ew is nil).
+func RecoveryMiddlewareWithErrorWriter(ew ErrorWriter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if rec := recover(); rec != nil {
+					rid := RequestIDFromCtx(r.Context())
+					slog.Error("http.panic",
+						"err", rec,
+						"request_id", rid,
+						"method", r.Method,
+						"path", r.URL.Path,
+						"stack", string(debug.Stack()),
+					)
+					if ew != nil {
+						ew(w, r, NewDomainError("INTERNAL_ERROR", "internal server error", http.StatusInternalServerError))
+						return
+					}
+					WriteJSON(w, http.StatusInternalServerError, map[string]string{
+						"error":      http.StatusText(http.StatusInternalServerError),
+						"code":       "INTERNAL_ERROR",
+						"request_id": rid,
+						"message":    "internal server error",
+					})
+				}
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // RecoveryMiddleware catches panics in HTTP handlers, logs stack traces with request_id,
 // and returns a structured JSON 500 response.
 func RecoveryMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if rec := recover(); rec != nil {
-				rid := RequestIDFromCtx(r.Context())
-				slog.Error("http.panic",
-					"err", rec,
-					"request_id", rid,
-					"method", r.Method,
-					"path", r.URL.Path,
-					"stack", string(debug.Stack()),
-				)
-				WriteJSON(w, http.StatusInternalServerError, map[string]string{
-					"error":      http.StatusText(http.StatusInternalServerError),
-					"code":       "INTERNAL_ERROR",
-					"request_id": rid,
-					"message":    "internal server error",
-				})
-			}
-		}()
-		next.ServeHTTP(w, r)
-	})
+	return RecoveryMiddlewareWithErrorWriter(nil)(next)
 }
 
 type accessLogRecorder struct {

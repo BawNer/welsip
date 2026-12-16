@@ -9,43 +9,57 @@ import (
 )
 
 func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase) http.Handler {
+	return NewMuxWithConfig(gwanrt.HTTPMuxConfig{}, ordersCreateUC, ordersGetUC)
+}
+
+func NewMuxWithConfig(cfg gwanrt.HTTPMuxConfig, ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase) http.Handler {
 	mux := http.NewServeMux()
+	errWriter := cfg.ErrorWriter
+	if errWriter == nil {
+		errWriter = gwanrt.DefaultErrorWriter
+	}
 	//line features/orders/create.gwan:3
 	mux.HandleFunc("POST /rpc/orders.v1.OrdersService/CreateOrder", func(w http.ResponseWriter, r *http.Request) {
+		_meta := gwanrt.NewResponseMeta()
+		r = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))
 		var in ports.OrdersCreateInput
 		if err := gwanrt.DecodeJSON(r, &in); err != nil {
-			gwanrt.WriteError(w, err)
+			errWriter(w, r, err)
 			return
 		}
 		if err := in.Validate(); err != nil {
-			gwanrt.WriteError(w, err)
+			errWriter(w, r, err)
 			return
 		}
 		out, err := ordersCreateUC.Execute(r.Context(), in)
 		if err != nil {
-			gwanrt.WriteError(w, err)
+			_meta.ApplyHeadersAndCookies(w)
+			errWriter(w, r, err)
 			return
 		}
-		gwanrt.WriteJSON(w, http.StatusOK, out)
+		_meta.WriteResponse(w, http.StatusOK, out)
 	})
 
 	//line features/orders/get.gwan:3
 	mux.HandleFunc("POST /rpc/orders.v1.OrdersService/GetOrder", func(w http.ResponseWriter, r *http.Request) {
+		_meta := gwanrt.NewResponseMeta()
+		r = r.WithContext(gwanrt.WithResponseMeta(r.Context(), _meta))
 		var in ports.OrdersGetInput
 		if err := gwanrt.DecodeJSON(r, &in); err != nil {
-			gwanrt.WriteError(w, err)
+			errWriter(w, r, err)
 			return
 		}
 		if err := in.Validate(); err != nil {
-			gwanrt.WriteError(w, err)
+			errWriter(w, r, err)
 			return
 		}
 		out, err := ordersGetUC.Execute(r.Context(), in)
 		if err != nil {
-			gwanrt.WriteError(w, err)
+			_meta.ApplyHeadersAndCookies(w)
+			errWriter(w, r, err)
 			return
 		}
-		gwanrt.WriteJSON(w, http.StatusOK, out)
+		_meta.WriteResponse(w, http.StatusOK, out)
 	})
 
 	return mux

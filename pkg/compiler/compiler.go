@@ -291,6 +291,7 @@ func Compile(projectDir string) (*CompileResult, error) {
 			ImportAlias: cp.Alias,
 			ImportPath:  cp.Import,
 			Expr:        cp.Expr,
+			External:    cp.External || strings.TrimSpace(cp.Expr) == "",
 		})
 	}
 
