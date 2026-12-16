@@ -271,6 +271,7 @@ func BuildApp(opts ...AppOption) *App {
 		PathParamError:        cfg.pathParamError,
 		JSONFallback:          cfg.jsonFallback,
 		BackgroundPool:        bgPool,
+		EventBus:              eventBus,
 	}
 	_ = httpCfg
 	rootMux := http.NewServeMux()
