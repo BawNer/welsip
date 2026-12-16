@@ -1,8 +1,10 @@
 package lint
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -129,5 +131,56 @@ func TestLintDisableOptionInConfig(t *testing.T) {
 	}
 	if len(issues) != 0 {
 		t.Fatalf("expected 0 issues with lint.disable, got %+v", issues)
+	}
+}
+
+func TestLintStructureRules(t *testing.T) {
+	tmp := t.TempDir()
+	writeFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"structapp"}`)
+
+	// Root-level features/orphan.gwan triggers feature-layout, and >150 lines triggers fat-usecase.
+	var body strings.Builder
+	for i := 0; i < 155; i++ {
+		body.WriteString(fmt.Sprintf("  _ = %d\n", i))
+	}
+	writeFile(t, filepath.Join(tmp, "features/orphan.gwan"), fmt.Sprintf(`
+<route method="GET" path="/orphan" />
+<contract>
+  input {}
+  output {}
+</contract>
+<usecase>
+  func Execute(ctx context.Context, in Input) (Output, error) {
+%s    return Output{}, nil
+  }
+</usecase>
+<test>
+  func TestOrphan(t *testing.T) {}
+</test>
+`, body.String()))
+
+	issues, err := LintProject(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := map[string]bool{}
+	for _, iss := range issues {
+		rules[iss.Rule] = true
+	}
+	if !rules["feature-layout"] {
+		t.Fatalf("expected feature-layout warning, got %+v", issues)
+	}
+	if !rules["fat-usecase"] {
+		t.Fatalf("expected fat-usecase warning, got %+v", issues)
+	}
+
+	// Disabling both rules suppresses them cleanly.
+	writeFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"structapp","lint":{"disable":["feature-layout","fat-usecase","missing-test"]}}`)
+	issues2, err := LintProject(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues2) != 0 {
+		t.Fatalf("expected 0 issues when disabled, got %+v", issues2)
 	}
 }

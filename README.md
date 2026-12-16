@@ -52,6 +52,7 @@ gwan version                           # Print version
 ## Documentation
 
 - [Architecture & Compiler Pipeline](docs/ARCHITECTURE.md)
+- [Recommended Project Structure & Anti-Spaghetti Guide](docs/PROJECT_STRUCTURE.md)
 - [`.gwan` SFC Syntax Reference](docs/SYNTAX.md)
 - [Production Guide (Escape Hatches, Probes, Metrics, Migrations)](docs/PRODUCTION.md)
 - [Incremental Embedding & External Adapter Guide (Gin/chi, pgx/sqlc, Redis, CSRF)](docs/EMBEDDING.md)

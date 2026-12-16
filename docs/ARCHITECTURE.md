@@ -47,7 +47,7 @@
 
 ## Generated Clean Architecture Layout
 
-All Go code is generated under `internal/gen/` (avoiding leading-dot package paths forbidden by Go):
+All Go code is generated under `internal/gen/` (avoiding leading-dot package paths forbidden by Go). For production folder conventions, `internal/adapters` vs `features/`, and anti-spaghetti boundaries, see [Recommended Project Structure](PROJECT_STRUCTURE.md).
 
 ```text
 <project>/

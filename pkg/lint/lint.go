@@ -9,6 +9,8 @@ import (
 	"github.com/BawNer/gwan/pkg/compiler"
 )
 
+const maxUseCaseLines = 150
+
 // Issue represents a lint diagnostic found in a gwan project.
 type Issue struct {
 	File     string
@@ -142,10 +144,47 @@ func LintProject(projectDir string) ([]Issue, error) {
 					Message:  fmt.Sprintf("feature %s has no <test> block", feat.Name),
 				})
 			}
+			if !disabled["fat-usecase"] {
+				if n := countLogicLines(feat.UseCase.Raw); n > maxUseCaseLines {
+					issues = append(issues, Issue{
+						File:     feat.RelPath,
+						Line:     feat.UseCase.StartLine,
+						Severity: "warning",
+						Rule:     "fat-usecase",
+						Message:  fmt.Sprintf("usecase %s has %d logic lines (recommended <= %d); extract invariants into domain/*.gwan or split the feature", feat.Name, n, maxUseCaseLines),
+					})
+				}
+			}
+		}
+
+		// 5. Bounded-context feature directory layout
+		if !disabled["feature-layout"] {
+			sub := strings.TrimPrefix(feat.RelPath, "features/")
+			if !strings.Contains(sub, "/") {
+				issues = append(issues, Issue{
+					File:     feat.RelPath,
+					Line:     1,
+					Severity: "warning",
+					Rule:     "feature-layout",
+					Message:  fmt.Sprintf("feature %q should live under a bounded-context directory (e.g. features/<context>/<action>.gwan)", feat.RelPath),
+				})
+			}
 		}
 	}
 
 	return issues, nil
+}
+
+func countLogicLines(src string) int {
+	n := 0
+	for _, raw := range strings.Split(src, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "//") {
+			continue
+		}
+		n++
+	}
+	return n
 }
 
 func stripInjectLines(src string) string {
