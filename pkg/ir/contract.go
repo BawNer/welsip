@@ -5,9 +5,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"gwan/pkg/sfc"
+	"gwan/runtime/gwanrt"
 )
 
 var (
@@ -120,6 +122,8 @@ func ParseContract(file string, blk sfc.Block) (*Contract, error) {
 		}
 		if mode == "" {
 			switch {
+			case line == "input {}" || line == "input{}" || line == "output {}" || line == "output{}":
+				// Empty single-line contract block
 			case line == "input {" || strings.HasPrefix(line, "input{"):
 				mode = "input"
 				sectionStart = lineNum + 1
@@ -167,12 +171,42 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 		}
 		status = code
 	}
+	rateLimit := strings.TrimSpace(blk.Attrs["rateLimit"])
+	if rateLimit != "" {
+		if _, _, err := gwanrt.ParseRateLimit(rateLimit); err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", file, blk.TagLine, err)
+		}
+	}
 	return &Route{
-		Method: method,
-		Path:   path,
-		Status: status,
-		Line:   blk.TagLine,
+		Method:    method,
+		Path:      path,
+		Status:    status,
+		Auth:      strings.TrimSpace(blk.Attrs["auth"]),
+		RateLimit: rateLimit,
+		Line:      blk.TagLine,
 	}, nil
+}
+
+// ParseCron parses a <cron every="1m" /> block.
+func ParseCron(file string, blk sfc.Block) (*CronDef, error) {
+	every := strings.TrimSpace(blk.Attrs["every"])
+	if every == "" {
+		return nil, fmt.Errorf("%s:%d: <cron> requires every attribute (e.g. '30s', '5m')", file, blk.TagLine)
+	}
+	d, err := time.ParseDuration(every)
+	if err != nil || d <= 0 {
+		return nil, fmt.Errorf("%s:%d: invalid <cron> duration %q", file, blk.TagLine, every)
+	}
+	return &CronDef{Every: every, Line: blk.TagLine}, nil
+}
+
+// ParseSubscribe parses a <subscribe topic="order.created" /> block.
+func ParseSubscribe(file string, blk sfc.Block) (*SubscribeDef, error) {
+	topic := strings.TrimSpace(blk.Attrs["topic"])
+	if topic == "" {
+		return nil, fmt.Errorf("%s:%d: <subscribe> requires topic attribute", file, blk.TagLine)
+	}
+	return &SubscribeDef{Topic: topic, Line: blk.TagLine}, nil
 }
 
 // ParseStore parses a <store port="..." entity="..." key="..." /> block.

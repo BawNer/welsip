@@ -7,12 +7,16 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gwan/pkg/ir"
 	"gwan/pkg/plugin"
 )
 
-var executeDeclRe = regexp.MustCompile(`func\s+Execute\s*\(`)
+var (
+	executeDeclRe = regexp.MustCompile(`func\s+Execute\s*\(`)
+	kvAttrRe      = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"`)
+)
 
 func generateCoreFiles(proj *ir.Project, domainBlocks map[string]string, domainImports map[string][]string, ucImports map[string][]string, diProviders []plugin.DIProvider, serverMounts []plugin.ServerMount) ([]plugin.GeneratedFile, error) {
 	var files []plugin.GeneratedFile
@@ -34,16 +38,22 @@ func generateCoreFiles(proj *ir.Project, domainBlocks map[string]string, domainI
 		IsGo:    true,
 	})
 
-	// 3. UseCases: internal/gen/usecase/<feature_snake>/usecase.go
+	// 3. UseCases: internal/gen/usecase/<feature_snake>/usecase.go (+ optional usecase_test.go)
 	for _, feat := range proj.Features {
-		if feat.UseCase == nil {
-			continue
+		if feat.UseCase != nil {
+			files = append(files, plugin.GeneratedFile{
+				RelPath: path.Join(proj.OutDir, "usecase", ir.ToSnakeCase(feat.Name), "usecase.go"),
+				Content: emitUseCaseFile(proj, feat, ucImports[feat.RelPath]),
+				IsGo:    true,
+			})
 		}
-		files = append(files, plugin.GeneratedFile{
-			RelPath: path.Join(proj.OutDir, "usecase", ir.ToSnakeCase(feat.Name), "usecase.go"),
-			Content: emitUseCaseFile(proj, feat, ucImports[feat.RelPath]),
-			IsGo:    true,
-		})
+		if feat.TestBlock != nil && strings.TrimSpace(feat.DesugaredTest) != "" {
+			files = append(files, plugin.GeneratedFile{
+				RelPath: path.Join(proj.OutDir, "usecase", ir.ToSnakeCase(feat.Name), "usecase_test.go"),
+				Content: emitUseCaseTestFile(proj, feat),
+				IsGo:    true,
+			})
+		}
 	}
 
 	// 4. DI wiring: internal/gen/di/wire_gen.go
@@ -249,8 +259,12 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	hasTx := false
 	hasTrace := false
 	hasRetry := false
+	hasCache := false
 	traceName := feat.Name
 	retryAttempts := 1
+	cacheTTL := 30 * time.Second
+	cacheKeyExpr := ""
+
 	for _, d := range feat.Decorators {
 		switch d.Name {
 		case "tx":
@@ -265,6 +279,15 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 			if n, err := strconv.Atoi(d.Arg); err == nil && n > 0 {
 				retryAttempts = n
 			}
+		case "cache":
+			hasCache = true
+			ttlStr, keyStr := parseCacheArg(d.Arg)
+			if ttlStr != "" {
+				if parsed, err := time.ParseDuration(ttlStr); err == nil && parsed > 0 {
+					cacheTTL = parsed
+				}
+			}
+			cacheKeyExpr = keyStr
 		}
 	}
 
@@ -275,11 +298,14 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	for _, imp := range explicitImports {
 		impSet[imp] = struct{}{}
 	}
-	if feat.UsesRuntime || hasTx || hasTrace || hasRetry {
+	if feat.UsesRuntime || hasTx || hasTrace || hasRetry || hasCache || needsRuntimeForInjects(feat.Injects) {
 		impSet["gwan/runtime/gwanrt"] = struct{}{}
 	}
-	if feat.UsesFmt {
+	if feat.UsesFmt || hasCache {
 		impSet["fmt"] = struct{}{}
+	}
+	if hasCache {
+		impSet["time"] = struct{}{}
 	}
 	if strings.Contains(feat.DesugaredUC, "domain.") {
 		impSet[domainImport] = struct{}{}
@@ -299,6 +325,9 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	if hasTx {
 		b.WriteString("\ttx gwanrt.TxManager\n")
 	}
+	if hasCache {
+		b.WriteString("\tcache gwanrt.CacheStore\n")
+	}
 	for _, dep := range feat.Injects {
 		b.WriteString(fmt.Sprintf("\t%s %s\n", dep.VarName, dep.Type))
 	}
@@ -309,6 +338,10 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	if hasTx {
 		ctorParams = append(ctorParams, "tx gwanrt.TxManager")
 		structInits = append(structInits, "\t\ttx: tx,")
+	}
+	if hasCache {
+		ctorParams = append(ctorParams, "cache gwanrt.CacheStore")
+		structInits = append(structInits, "\t\tcache: cache,")
 	}
 	for _, dep := range feat.Injects {
 		ctorParams = append(ctorParams, fmt.Sprintf("%s %s", dep.VarName, dep.Type))
@@ -336,6 +369,27 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	if hasRetry {
 		b.WriteString("\tprevRetry := run\n")
 		b.WriteString(fmt.Sprintf("\trun = func(ctx context.Context) error { return gwanrt.Retry(ctx, %d, prevRetry) }\n", retryAttempts))
+	}
+	if hasCache {
+		keyPart := "in"
+		if cacheKeyExpr != "" {
+			keyPart = cacheKeyExpr
+		}
+		b.WriteString("\tprevCache := run\n")
+		b.WriteString("\trun = func(ctx context.Context) error {\n")
+		b.WriteString(fmt.Sprintf("\t\t_ck := fmt.Sprintf(\"%s:%%v\", %s)\n", feat.Name, keyPart))
+		b.WriteString(fmt.Sprintf("\t\t_res, _cerr := gwanrt.Cached[Output](ctx, uc.cache, _ck, %d*time.Nanosecond, func(ctx context.Context) (Output, error) {\n", cacheTTL.Nanoseconds()))
+		b.WriteString("\t\t\tif err := prevCache(ctx); err != nil {\n")
+		b.WriteString("\t\t\t\treturn Output{}, err\n")
+		b.WriteString("\t\t\t}\n")
+		b.WriteString("\t\t\treturn out, nil\n")
+		b.WriteString("\t\t})\n")
+		b.WriteString("\t\tif _cerr != nil {\n")
+		b.WriteString("\t\t\treturn _cerr\n")
+		b.WriteString("\t\t}\n")
+		b.WriteString("\t\tout = _res\n")
+		b.WriteString("\t\treturn nil\n")
+		b.WriteString("\t}\n")
 	}
 	if hasTrace {
 		b.WriteString("\tprevTrace := run\n")
@@ -401,6 +455,75 @@ func findMatchingParenSimple(s string, openIdx int) int {
 	return -1
 }
 
+func emitUseCaseTestFile(proj *ir.Project, feat ir.Feature) string {
+	pkgName := ir.ToSnakeCase(feat.Name)
+	domainImport := path.Join(proj.ModulePath, proj.OutDir, "domain")
+	portsImport := path.Join(proj.ModulePath, proj.OutDir, "ports")
+	mocksImport := path.Join(proj.ModulePath, proj.OutDir, "mocks")
+
+	impSet := map[string]struct{}{
+		"testing": {},
+	}
+	for _, imp := range feat.TestImports {
+		impSet[imp] = struct{}{}
+	}
+	code := feat.DesugaredTest
+	if strings.Contains(code, "context.") {
+		impSet["context"] = struct{}{}
+	}
+	if strings.Contains(code, "domain.") {
+		impSet[domainImport] = struct{}{}
+	}
+	if strings.Contains(code, "ports.") {
+		impSet[portsImport] = struct{}{}
+	}
+	if strings.Contains(code, "mocks.") {
+		impSet[mocksImport] = struct{}{}
+	}
+	if strings.Contains(code, "gwanrt.") {
+		impSet["gwan/runtime/gwanrt"] = struct{}{}
+	}
+	detectStdImports(code, impSet)
+
+	var b strings.Builder
+	b.WriteString("// Code generated by gwanc from <test> block. DO NOT EDIT.\n")
+	b.WriteString(fmt.Sprintf("package %s\n\n", pkgName))
+	writeImportBlock(&b, impSet)
+	b.WriteString(fmt.Sprintf("//line %s:%d\n", feat.RelPath, feat.TestBlock.StartLine))
+	b.WriteString(code)
+	b.WriteString("\n")
+	return b.String()
+}
+
+func parseCacheArg(arg string) (ttl, key string) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return "", ""
+	}
+	matches := kvAttrRe.FindAllStringSubmatch(arg, -1)
+	if len(matches) == 0 {
+		return strings.Trim(arg, `"'`), ""
+	}
+	for _, m := range matches {
+		switch m[1] {
+		case "ttl":
+			ttl = m[2]
+		case "key":
+			key = m[2]
+		}
+	}
+	return ttl, key
+}
+
+func needsRuntimeForInjects(deps []ir.InjectedDep) bool {
+	for _, d := range deps {
+		if strings.HasPrefix(d.Type, "gwanrt.") {
+			return true
+		}
+	}
+	return false
+}
+
 func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin.ServerMount) (string, error) {
 	providerByPort := map[string]plugin.DIProvider{}
 	impMap := map[string]string{} // path -> alias
@@ -413,7 +536,25 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 	}
 
 	needsTx := false
+	needsCache := false
+	needsBus := false
+	needsAuth := false
+	needsCron := false
+	hasSubs := false
+	for _, m := range mounts {
+		if m.NeedsAuth {
+			needsAuth = true
+		}
+	}
+
 	for _, f := range proj.Features {
+		if f.Subscribe != nil {
+			needsBus = true
+			hasSubs = true
+		}
+		if f.Cron != nil {
+			needsCron = true
+		}
 		if f.UseCase == nil {
 			continue
 		}
@@ -421,21 +562,63 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		alias := "uc_" + ir.ToSnakeCase(f.Name)
 		impMap[ucPkg] = alias
 		for _, d := range f.Decorators {
-			if d.Name == "tx" {
+			switch d.Name {
+			case "tx":
+				needsTx = true
+			case "cache":
+				needsCache = true
+			}
+		}
+		for _, dep := range f.Injects {
+			switch dep.Type {
+			case "gwanrt.EventBus":
+				needsBus = true
+			case "gwanrt.CacheStore":
+				needsCache = true
+			case "gwanrt.TxManager":
 				needsTx = true
 			}
 		}
 	}
+
 	if needsTx {
+		if _, ok := providerByPort["gwanrt.TxManager"]; !ok {
+			providerByPort["gwanrt.TxManager"] = plugin.DIProvider{VarName: "txManager", PortType: "gwanrt.TxManager"}
+		}
+	}
+	if needsCache {
+		if _, ok := providerByPort["gwanrt.CacheStore"]; !ok {
+			providerByPort["gwanrt.CacheStore"] = plugin.DIProvider{VarName: "cacheStore", PortType: "gwanrt.CacheStore"}
+		}
+	}
+	if needsBus {
+		if _, ok := providerByPort["gwanrt.EventBus"]; !ok {
+			providerByPort["gwanrt.EventBus"] = plugin.DIProvider{VarName: "eventBus", PortType: "gwanrt.EventBus"}
+		}
+	}
+
+	impMap["context"] = ""
+	impMap["net/http"] = ""
+	if needsTx || needsCache || needsBus || needsAuth || needsCron {
 		impMap["gwan/runtime/gwanrt"] = ""
 	}
-	impMap["net/http"] = ""
+	if hasSubs {
+		impMap["encoding/json"] = ""
+		impMap["log/slog"] = ""
+		impMap[path.Join(proj.ModulePath, proj.OutDir, "ports")] = ""
+	}
+	if needsCron {
+		impMap["time"] = ""
+		impMap[path.Join(proj.ModulePath, proj.OutDir, "ports")] = ""
+	}
+	if needsAuth {
+		impMap["os"] = ""
+	}
 
 	var b strings.Builder
 	b.WriteString("// Code generated by gwanc. DO NOT EDIT.\n")
 	b.WriteString("package di\n\n")
 	b.WriteString("import (\n")
-	// Sort imports cleanly
 	var paths []string
 	for p := range impMap {
 		paths = append(paths, p)
@@ -451,15 +634,36 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 	}
 	b.WriteString(")\n\n")
 
+	b.WriteString("type App struct {\n")
+	b.WriteString("\tHandler      http.Handler\n")
+	b.WriteString("\tStartWorkers func(context.Context)\n")
+	b.WriteString("}\n\n")
+
 	b.WriteString("func BuildHandler() http.Handler {\n")
+	b.WriteString("\treturn BuildApp().Handler\n")
+	b.WriteString("}\n\n")
+
+	b.WriteString("func BuildApp() *App {\n")
 	if needsTx {
 		b.WriteString("\tvar txManager gwanrt.TxManager = gwanrt.NoopTxManager{}\n")
+	}
+	if needsCache {
+		b.WriteString("\tvar cacheStore gwanrt.CacheStore = gwanrt.NewMemoryCache()\n")
+	}
+	if needsBus {
+		b.WriteString("\tvar eventBus gwanrt.EventBus = gwanrt.NewMemoryEventBus()\n")
+	}
+	if needsAuth {
+		b.WriteString("\tauthSecret := os.Getenv(\"GWAN_JWT_SECRET\")\n")
+		b.WriteString("\tif authSecret == \"\" {\n\t\tauthSecret = \"gwan-dev-secret\"\n\t}\n")
+		b.WriteString("\tvar authenticator gwanrt.Authenticator = gwanrt.NewBearerAuthenticator(authSecret)\n")
 	}
 	for _, p := range providers {
 		b.WriteString(fmt.Sprintf("\t%s := %s\n", p.VarName, p.Expr))
 	}
 
 	var routedUCVars []string
+	var workers []string
 	for _, f := range proj.Features {
 		if f.UseCase == nil {
 			continue
@@ -469,13 +673,20 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 
 		var args []string
 		hasTx := false
+		hasCache := false
 		for _, d := range f.Decorators {
-			if d.Name == "tx" {
+			switch d.Name {
+			case "tx":
 				hasTx = true
+			case "cache":
+				hasCache = true
 			}
 		}
 		if hasTx {
 			args = append(args, "txManager")
+		}
+		if hasCache {
+			args = append(args, "cacheStore")
 		}
 		for _, dep := range f.Injects {
 			prov, ok := providerByPort[dep.Type]
@@ -490,14 +701,45 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		if f.Route != nil {
 			routedUCVars = append(routedUCVars, ucVar)
 		}
+		if f.Subscribe != nil {
+			b.WriteString(fmt.Sprintf("\teventBus.Subscribe(%q, func(ctx context.Context, payload []byte) error {\n", f.Subscribe.Topic))
+			b.WriteString(fmt.Sprintf("\t\tvar in ports.%sInput\n", f.Name))
+			b.WriteString("\t\tif len(payload) > 0 {\n")
+			b.WriteString("\t\t\tif err := json.Unmarshal(payload, &in); err != nil {\n")
+			b.WriteString("\t\t\t\treturn err\n")
+			b.WriteString("\t\t\t}\n")
+			b.WriteString("\t\t}\n")
+			b.WriteString(fmt.Sprintf("\t\tif _, err := %s.Execute(ctx, in); err != nil {\n", ucVar))
+			b.WriteString(fmt.Sprintf("\t\t\tslog.Error(\"gwan.subscribe error\", \"topic\", %q, \"err\", err)\n", f.Subscribe.Topic))
+			b.WriteString("\t\t\treturn err\n")
+			b.WriteString("\t\t}\n")
+			b.WriteString("\t\treturn nil\n")
+			b.WriteString("\t})\n")
+		}
+		if f.Cron != nil {
+			dur, _ := time.ParseDuration(f.Cron.Every)
+			wVar := lowerFirst(f.Name) + "Cron"
+			b.WriteString(fmt.Sprintf("\t%s := gwanrt.NewCronWorker(%q, %d*time.Nanosecond, func(ctx context.Context) error {\n", wVar, f.Name, dur.Nanoseconds()))
+			b.WriteString(fmt.Sprintf("\t\t_, err := %s.Execute(ctx, ports.%sInput{})\n", ucVar, f.Name))
+			b.WriteString("\t\treturn err\n")
+			b.WriteString("\t})\n")
+			workers = append(workers, wVar)
+		}
 	}
 
+	handlerExpr := "http.NewServeMux()"
 	if len(mounts) > 0 {
-		m := mounts[0]
-		b.WriteString(fmt.Sprintf("\treturn %s\n", m.CallBuilder(routedUCVars)))
-	} else {
-		b.WriteString("\treturn http.NewServeMux()\n")
+		handlerExpr = mounts[0].CallBuilder(routedUCVars)
 	}
+
+	b.WriteString("\treturn &App{\n")
+	b.WriteString(fmt.Sprintf("\t\tHandler: %s,\n", handlerExpr))
+	b.WriteString("\t\tStartWorkers: func(ctx context.Context) {\n")
+	for _, wVar := range workers {
+		b.WriteString(fmt.Sprintf("\t\t\tgo %s.Start(ctx)\n", wVar))
+	}
+	b.WriteString("\t\t},\n")
+	b.WriteString("\t}\n")
 	b.WriteString("}\n")
 
 	return b.String(), nil
@@ -527,14 +769,19 @@ func main() {
 		addr = %q
 	}
 
+	app := di.BuildApp()
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           di.BuildHandler(),
+		Handler:           app.Handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	if app.StartWorkers != nil {
+		app.StartWorkers(ctx)
+	}
 
 	go func() {
 		slog.Info("gwan server listening", "addr", addr)

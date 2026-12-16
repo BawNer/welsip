@@ -115,3 +115,12 @@ components:
             $ref: '#/components/schemas/*domain.Order'
         count:
           type: integer
+    OrdersOnCreatedInput:
+      type: object
+      properties:
+        order_id:
+          type: string
+        total:
+          type: integer
+        status:
+          type: string

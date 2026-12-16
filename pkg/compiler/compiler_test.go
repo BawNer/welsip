@@ -93,6 +93,125 @@ func TestCompileAndGoBuild(t *testing.T) {
 	}
 }
 
+func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
+	repoRoot, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v3app\n\ngo 1.24\n\nrequire gwan v0.0.0\n\nreplace gwan => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+  "module": "v3app",
+  "addr": ":18081",
+  "plugins": ["httpstd", "memstore", "openapi"]
+}`)
+
+	writeTestFile(t, filepath.Join(tmp, "domain/note.gwan"), `
+<entity name="Note">
+  ID     string
+  UserID string
+  Text   string
+</entity>
+`)
+
+	writeTestFile(t, filepath.Join(tmp, "features/notes/get.gwan"), `
+<route method="GET" path="/notes/{id}" auth="user" rateLimit="30/m" />
+
+<store port="NotesRepo" entity="domain.Note" key="ID" />
+
+<contract>
+  input {
+    ID     string @from("path.id") @validate("required")
+    UserID string @from("auth.sub")
+  }
+  output {
+    Text string
+  }
+</contract>
+
+<usecase>
+  notes := inject[ports.NotesRepo]()
+
+  @cache(ttl="10s", key="in.ID")
+  @trace("notes.get")
+  async func Execute(in Input) (Output, error) {
+    n := notes.GetByID(ctx, in.ID)?
+    if n == nil {
+      return Output{Text: "missing"}, nil
+    }
+    return Output{Text: n.Text}, nil
+  }
+</usecase>
+
+<test>
+  func TestGetNoteWithMockAndCache(t *testing.T) {
+    repo := &mocks.MockNotesRepo{
+      GetByIDFunc: func(ctx context.Context, id string) (*domain.Note, error) {
+        return &domain.Note{ID: id, Text: "hello"}, nil
+      },
+    }
+    uc := New(gwanrt.NewMemoryCache(), repo)
+    out1, err := uc.Execute(context.Background(), Input{ID: "n1", UserID: "u1"})
+    if err != nil || out1.Text != "hello" {
+      t.Fatalf("unexpected out1=%+v err=%v", out1, err)
+    }
+    out2, err := uc.Execute(context.Background(), Input{ID: "n1", UserID: "u1"})
+    if err != nil || out2.Text != "hello" {
+      t.Fatalf("unexpected out2=%+v err=%v", out2, err)
+    }
+    if repo.GetByIDCalls != 1 {
+      t.Fatalf("expected cache hit with 1 repo call, got %d", repo.GetByIDCalls)
+    }
+  }
+</test>
+`)
+
+	writeTestFile(t, filepath.Join(tmp, "features/notes/cleanup.gwan"), `
+<cron every="1m" />
+<contract>
+  input {}
+  output {}
+</contract>
+<usecase>
+  async func Execute(in Input) (Output, error) {
+    return Output{}, nil
+  }
+</usecase>
+`)
+
+	writeTestFile(t, filepath.Join(tmp, "features/notes/audit.gwan"), `
+<subscribe topic="note.created" />
+<contract>
+  input {
+    NoteID string
+  }
+  output {}
+</contract>
+<usecase>
+  async func Execute(in Input) (Output, error) {
+    _ = in.NoteID
+    return Output{}, nil
+  }
+</usecase>
+`)
+
+	if _, err := Compile(tmp); err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+
+	buildCmd := exec.Command("go", "build", "-o", filepath.Join(tmp, "srv-bin"), "./internal/gen/cmd/server")
+	buildCmd.Dir = tmp
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build failed: %v\n%s", err, string(out))
+	}
+
+	testCmd := exec.Command("go", "test", "./internal/gen/...")
+	testCmd.Dir = tmp
+	if out, err := testCmd.CombinedOutput(); err != nil {
+		t.Fatalf("generated go test failed: %v\n%s", err, string(out))
+	}
+}
+
 func TestArchCheckRejectsHTTPInDomain(t *testing.T) {
 	tmp := t.TempDir()
 	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"badapp"}`)

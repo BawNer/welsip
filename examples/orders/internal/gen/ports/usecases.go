@@ -69,3 +69,20 @@ type OrdersListOutput struct {
 type OrdersListUseCase interface {
 	Execute(ctx context.Context, in OrdersListInput) (OrdersListOutput, error)
 }
+
+type OrdersOnCreatedInput struct {
+	OrderID string `json:"order_id"`
+	Total   int64  `json:"total"`
+	Status  string `json:"status"`
+}
+
+func (in OrdersOnCreatedInput) Validate() error {
+	return nil
+}
+
+type OrdersOnCreatedOutput struct {
+}
+
+type OrdersOnCreatedUseCase interface {
+	Execute(ctx context.Context, in OrdersOnCreatedInput) (OrdersOnCreatedOutput, error)
+}

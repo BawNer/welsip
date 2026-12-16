@@ -121,3 +121,106 @@ func TestRetryAndTrace(t *testing.T) {
 		t.Fatalf("Trace unexpected error: %v", err)
 	}
 }
+
+func TestMemoryCacheAndCached(t *testing.T) {
+	ctx := context.Background()
+	cache := NewMemoryCache()
+
+	var loads int
+	loader := func(ctx context.Context) (int, error) {
+		loads++
+		return 99, nil
+	}
+
+	v1, err := Cached(ctx, cache, "k1", 40*time.Millisecond, loader)
+	if err != nil || v1 != 99 || loads != 1 {
+		t.Fatalf("first Cached got v=%d loads=%d err=%v", v1, loads, err)
+	}
+	v2, err := Cached(ctx, cache, "k1", 40*time.Millisecond, loader)
+	if err != nil || v2 != 99 || loads != 1 {
+		t.Fatalf("expected cache hit with loads=1, got v=%d loads=%d err=%v", v2, loads, err)
+	}
+	time.Sleep(55 * time.Millisecond)
+	v3, err := Cached(ctx, cache, "k1", 40*time.Millisecond, loader)
+	if err != nil || v3 != 99 || loads != 2 {
+		t.Fatalf("expected expired reload with loads=2, got v=%d loads=%d err=%v", v3, loads, err)
+	}
+}
+
+func TestBearerAuthenticator(t *testing.T) {
+	secret := "super-secret"
+	auth := NewBearerAuthenticator(secret)
+	tok := SignToken(secret, Claims{
+		Subject: "user-42",
+		Roles:   []string{"admin"},
+		Raw:     map[string]string{"tenant": "acme"},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	claims, err := auth.Authenticate(req)
+	if err != nil || claims.Subject != "user-42" {
+		t.Fatalf("expected valid claims, got %+v err=%v", claims, err)
+	}
+	if err := RequireRole(claims, "admin"); err != nil {
+		t.Fatalf("expected admin role check pass, got %v", err)
+	}
+	if err := RequireRole(claims, "superadmin"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+	ctx := WithClaims(context.Background(), claims)
+	if ClaimField(ctx, "sub") != "user-42" || ClaimField(ctx, "tenant") != "acme" {
+		t.Fatalf("unexpected ClaimField values: sub=%q tenant=%q", ClaimField(ctx, "sub"), ClaimField(ctx, "tenant"))
+	}
+
+	badReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	badReq.Header.Set("Authorization", "Bearer bad.sig.tok")
+	if _, err := auth.Authenticate(badReq); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized for bad token, got %v", err)
+	}
+}
+
+func TestRateLimiter(t *testing.T) {
+	n, w, err := ParseRateLimit("2/s")
+	if err != nil || n != 2 || w != time.Second {
+		t.Fatalf("ParseRateLimit got n=%d w=%v err=%v", n, w, err)
+	}
+	rl := NewRateLimiter(2, 50*time.Millisecond)
+	if !rl.Allow("1.2.3.4") || !rl.Allow("1.2.3.4") {
+		t.Fatal("first 2 requests should be allowed")
+	}
+	if rl.Allow("1.2.3.4") {
+		t.Fatal("3rd request should be rate limited")
+	}
+	time.Sleep(60 * time.Millisecond)
+	if !rl.Allow("1.2.3.4") {
+		t.Fatal("window reset should allow request")
+	}
+}
+
+func TestEventBusAndCronWorker(t *testing.T) {
+	bus := NewMemoryEventBus()
+	var got string
+	bus.Subscribe("order.created", func(ctx context.Context, payload []byte) error {
+		got = string(payload)
+		return nil
+	})
+	if err := bus.Publish(context.Background(), "order.created", map[string]string{"id": "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, `"id":"1"`) {
+		t.Fatalf("expected event payload, got %q", got)
+	}
+
+	var ticks atomic.Int32
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Millisecond)
+	defer cancel()
+	w := NewCronWorker("test-cron", 15*time.Millisecond, func(ctx context.Context) error {
+		ticks.Add(1)
+		return nil
+	})
+	w.Start(ctx)
+	if ticks.Load() < 1 {
+		t.Fatalf("expected at least 1 cron tick, got %d", ticks.Load())
+	}
+}

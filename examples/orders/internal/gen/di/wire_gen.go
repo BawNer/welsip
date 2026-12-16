@@ -2,20 +2,54 @@
 package di
 
 import (
+	"context"
+	"encoding/json"
 	"gwan/runtime/gwanrt"
+	"log/slog"
 	"net/http"
 	httpstd "orders/internal/gen/adapters/httpstd"
 	memstore "orders/internal/gen/adapters/memstore"
+	"orders/internal/gen/ports"
 	uc_orders_create "orders/internal/gen/usecase/orders_create"
 	uc_orders_get "orders/internal/gen/usecase/orders_get"
 	uc_orders_list "orders/internal/gen/usecase/orders_list"
+	uc_orders_on_created "orders/internal/gen/usecase/orders_on_created"
 )
 
+type App struct {
+	Handler      http.Handler
+	StartWorkers func(context.Context)
+}
+
 func BuildHandler() http.Handler {
+	return BuildApp().Handler
+}
+
+func BuildApp() *App {
 	var txManager gwanrt.TxManager = gwanrt.NoopTxManager{}
+	var cacheStore gwanrt.CacheStore = gwanrt.NewMemoryCache()
+	var eventBus gwanrt.EventBus = gwanrt.NewMemoryEventBus()
 	ordersRepo := memstore.NewOrdersRepo()
-	ordersCreateUC := uc_orders_create.New(txManager, ordersRepo)
-	ordersGetUC := uc_orders_get.New(ordersRepo)
+	ordersCreateUC := uc_orders_create.New(txManager, ordersRepo, eventBus)
+	ordersGetUC := uc_orders_get.New(cacheStore, ordersRepo)
 	ordersListUC := uc_orders_list.New(ordersRepo)
-	return httpstd.NewMux(ordersCreateUC, ordersGetUC, ordersListUC)
+	ordersOnCreatedUC := uc_orders_on_created.New()
+	eventBus.Subscribe("order.created", func(ctx context.Context, payload []byte) error {
+		var in ports.OrdersOnCreatedInput
+		if len(payload) > 0 {
+			if err := json.Unmarshal(payload, &in); err != nil {
+				return err
+			}
+		}
+		if _, err := ordersOnCreatedUC.Execute(ctx, in); err != nil {
+			slog.Error("gwan.subscribe error", "topic", "order.created", "err", err)
+			return err
+		}
+		return nil
+	})
+	return &App{
+		Handler: httpstd.NewMux(ordersCreateUC, ordersGetUC, ordersListUC),
+		StartWorkers: func(ctx context.Context) {
+		},
+	}
 }

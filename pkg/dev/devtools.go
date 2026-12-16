@@ -50,9 +50,11 @@ type dtStore struct {
 }
 
 type dtRoute struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Status int    `json:"status"`
+	Method    string `json:"method"`
+	Path      string `json:"path"`
+	Status    int    `json:"status"`
+	Auth      string `json:"auth,omitempty"`
+	RateLimit string `json:"rateLimit,omitempty"`
 }
 
 type dtDecorator struct {
@@ -69,6 +71,8 @@ type dtFeature struct {
 	Name        string        `json:"name"`
 	File        string        `json:"file"`
 	Route       *dtRoute      `json:"route,omitempty"`
+	Cron        string        `json:"cron,omitempty"`
+	Subscribe   string        `json:"subscribe,omitempty"`
 	InputFields []dtField     `json:"inputFields,omitempty"`
 	Decorators  []dtDecorator `json:"decorators,omitempty"`
 	Injects     []dtInject    `json:"injects,omitempty"`
@@ -204,10 +208,18 @@ func (d *DevTools) populateProjectLocked(proj *ir.Project) {
 		df := dtFeature{Name: feat.Name, File: feat.RelPath}
 		if feat.Route != nil {
 			df.Route = &dtRoute{
-				Method: feat.Route.Method,
-				Path:   feat.Route.Path,
-				Status: feat.Route.Status,
+				Method:    feat.Route.Method,
+				Path:      feat.Route.Path,
+				Status:    feat.Route.Status,
+				Auth:      feat.Route.Auth,
+				RateLimit: feat.Route.RateLimit,
 			}
+		}
+		if feat.Cron != nil {
+			df.Cron = feat.Cron.Every
+		}
+		if feat.Subscribe != nil {
+			df.Subscribe = feat.Subscribe.Topic
 		}
 		if feat.Contract != nil {
 			for _, f := range feat.Contract.Input {

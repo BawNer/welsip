@@ -20,14 +20,19 @@ func main() {
 		addr = ":8080"
 	}
 
+	app := di.BuildApp()
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           di.BuildHandler(),
+		Handler:           app.Handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	if app.StartWorkers != nil {
+		app.StartWorkers(ctx)
+	}
 
 	go func() {
 		slog.Info("gwan server listening", "addr", addr)

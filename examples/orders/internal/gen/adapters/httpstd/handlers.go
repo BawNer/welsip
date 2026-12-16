@@ -14,8 +14,14 @@ func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGe
 		gwanrt.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	_rlLim0, _rlWin0, _ := gwanrt.ParseRateLimit("120/m")
+	_rl0 := gwanrt.NewRateLimiter(_rlLim0, _rlWin0)
 	//line features/orders/create.gwan:1
 	mux.HandleFunc("POST /api/v1/orders", func(w http.ResponseWriter, r *http.Request) {
+		if !_rl0.Allow(gwanrt.ClientIP(r)) {
+			gwanrt.WriteError(w, gwanrt.ErrRateLimited)
+			return
+		}
 		var in ports.OrdersCreateInput
 		if err := gwanrt.DecodeJSON(r, &in); err != nil {
 			gwanrt.WriteError(w, err)

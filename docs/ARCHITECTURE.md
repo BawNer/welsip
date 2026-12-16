@@ -23,9 +23,10 @@
 4. Sugar Transpiler (pkg/sugar)
    Desugars Go+ constructs into idiomatic Go:
    - inject[T]() -> UseCase struct fields + constructor injection
-   - @tx / @trace / @retry -> compile-time wrappers around execute()
+   - @tx / @cache / @trace / @retry -> compile-time wrappers around execute()
    - async / await / await.all -> gwanrt.AsyncN / gwanrt.GroupN (errgroup-like)
    - ?, =>, .filter/.reduce/.map, ?? -> zero-overhead Go loops & error propagation
+   - <test> + ports -> auto-generated Mock<Port> structs & usecase_test.go
         │
         ▼
 5. Plugin Pipeline (pkg/plugin)
@@ -54,10 +55,11 @@ All Go code is generated under `internal/gen/` (avoiding leading-dot package pat
 └── internal/gen/
     ├── domain/         # Pure entities, DomainErrors, <domain> logic
     ├── ports/          # Repository interfaces, UseCase interfaces, validated DTOs
-    ├── usecase/        # UseCase implementations with @tx / @trace / @retry wrappers
-    ├── adapters/       # Plugin-generated HTTP handlers and storage adapters
-    ├── di/             # Static DI wiring (wire_gen.go)
-    └── cmd/server/     # Executable HTTP server entrypoint
+    ├── mocks/          # Auto-generated Mock<Port> implementations for <test> blocks
+    ├── usecase/        # UseCase implementations + generated usecase_test.go
+    ├── adapters/       # Plugin-generated HTTP handlers (auth/rateLimit) and storage adapters
+    ├── di/             # Static DI wiring + Cron/EventBus worker lifecycle (wire_gen.go)
+    └── cmd/server/     # Executable HTTP server & worker entrypoint
 ```
 
 ## Zero-Downtime `gwan dev` Hot Reload

@@ -366,6 +366,8 @@
     const ucCards = features.map(f =>
       `<div class="card"><div class="card-title">${esc(f.name)}</div>` +
       `<div class="card-sub">${esc(f.file)}</div>` +
+      (f.cron ? `<span class="pill dec">cron(${esc(f.cron)})</span>` : '') +
+      (f.subscribe ? `<span class="pill dec">sub(${esc(f.subscribe)})</span>` : '') +
       (f.decorators || []).map(d => `<span class="pill dec">@${esc(d.name)}${d.arg ? '('+esc(d.arg)+')' : ''}</span>`).join('') +
       (f.injects || []).map(i => `<span class="pill">inject ${esc(i.varName)}: ${esc(i.type)}</span>`).join('') +
       `</div>`
@@ -373,7 +375,10 @@
 
     const routeCards = features.filter(f => f.route).map(f =>
       `<div class="card"><div class="card-title"><span class="method m-${esc(f.route.method)}">${esc(f.route.method)}</span>${esc(f.route.path)}</div>` +
-      `<div class="card-sub">-> ${esc(f.name)}UseCase (HTTP ${f.route.status})</div></div>`
+      `<div class="card-sub">-> ${esc(f.name)}UseCase (HTTP ${f.route.status})</div>` +
+      (f.route.auth ? `<span class="pill err">auth(${esc(f.route.auth)})</span>` : '') +
+      (f.route.rateLimit ? `<span class="pill">rate(${esc(f.route.rateLimit)})</span>` : '') +
+      `</div>`
     ).join('');
 
     el.innerHTML =

@@ -38,6 +38,7 @@ type ServerMount struct {
 	VarName     string
 	ImportAlias string
 	ImportPath  string
+	NeedsAuth   bool
 	CallBuilder func(usecaseVars []string) string
 }
 

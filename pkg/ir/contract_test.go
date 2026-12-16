@@ -96,3 +96,35 @@ func TestParseEntityErrorsContractRouteStore(t *testing.T) {
 		t.Fatalf("expected custom_field json name, got %q", c.Input[2].JSONName)
 	}
 }
+
+func TestParseRouteAuthRateLimitCronSubscribe(t *testing.T) {
+	src := `
+<route method="POST" path="/admin/jobs" auth="admin" rateLimit="60/m" />
+<cron every="5m" />
+<subscribe topic="order.created" />
+`
+	doc, err := sfc.Parse("job.gwan", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rtBlk, _ := doc.FirstBlock("route")
+	rt, err := ParseRoute("job.gwan", rtBlk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.Auth != "admin" || rt.RateLimit != "60/m" {
+		t.Fatalf("unexpected route auth/rateLimit: %+v", rt)
+	}
+
+	cronBlk, _ := doc.FirstBlock("cron")
+	cr, err := ParseCron("job.gwan", cronBlk)
+	if err != nil || cr.Every != "5m" {
+		t.Fatalf("unexpected cron: %+v err=%v", cr, err)
+	}
+
+	subBlk, _ := doc.FirstBlock("subscribe")
+	sub, err := ParseSubscribe("job.gwan", subBlk)
+	if err != nil || sub.Topic != "order.created" {
+		t.Fatalf("unexpected subscribe: %+v err=%v", sub, err)
+	}
+}

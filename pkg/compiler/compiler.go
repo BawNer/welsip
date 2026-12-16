@@ -139,6 +139,18 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 					return nil, nil, nil, nil, err
 				}
 				feat.Route = rt
+			case "cron":
+				cr, err := ir.ParseCron(rel, blk)
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				feat.Cron = cr
+			case "subscribe":
+				sub, err := ir.ParseSubscribe(rel, blk)
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				feat.Subscribe = sub
 			case "contract":
 				ct, err := ir.ParseContract(rel, blk)
 				if err != nil {
@@ -169,6 +181,20 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 				feat.DesugaredUC = res.Code
 				feat.UsesRuntime = res.UsesRuntime
 				feat.UsesFmt = res.UsesFmt
+			case "test":
+				cleaned, imps := ExtractImports(blk.Content)
+				feat.TestImports = imps
+				feat.TestBlock = &ir.CodeSection{
+					Raw:       cleaned,
+					StartLine: blk.StartLine,
+					FilePath:  abs,
+					RelPath:   rel,
+				}
+				res, err := sugar.Transform(cleaned, rel, blk.StartLine)
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				feat.DesugaredTest = res.Code
 			default:
 				feat.ExtraBlocks = append(feat.ExtraBlocks, blk)
 			}
@@ -224,6 +250,14 @@ func Compile(projectDir string) (*CompileResult, error) {
 		return nil, err
 	}
 	allFiles = append(allFiles, coreFiles...)
+
+	mockFile, err := GenerateMocks(proj, allFiles)
+	if err != nil {
+		return nil, err
+	}
+	if mockFile != nil {
+		allFiles = append(allFiles, *mockFile)
+	}
 
 	stats, err := WriteFiles(projectDir, proj.OutDir, allFiles)
 	if err != nil {

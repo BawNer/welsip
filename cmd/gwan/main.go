@@ -15,7 +15,7 @@ import (
 	"gwan/pkg/dev"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -34,6 +34,8 @@ func main() {
 		err = runNew(args)
 	case "build":
 		err = runBuild(args)
+	case "test":
+		err = runTest(args)
 	case "dev":
 		err = runDev(args)
 	case "graph":
@@ -172,6 +174,28 @@ func runEject(args []string) error {
 	return nil
 }
 
+func runTest(args []string) error {
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	dir := fs.String("dir", ".", "project root directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(*dir)
+	if err != nil {
+		return err
+	}
+	res, err := compiler.Compile(abs)
+	if err != nil {
+		return err
+	}
+	target := "./" + filepath.ToSlash(res.Project.OutDir) + "/..."
+	cmd := exec.Command("go", "test", "-v", target)
+	cmd.Dir = abs
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
 func printUsage() {
 	fmt.Println(`gwan - Vue-inspired Clean Architecture Go framework
 
@@ -182,6 +206,7 @@ Commands:
   init     Scaffold a new gwan project (gwan init <name> [--dir .])
   new      Scaffold a new feature (gwan new feature <module/name> [--dir .] [--method POST] [--path /api/v1/...])
   build    Compile .gwan SFC files into Clean Architecture Go code
+  test     Compile .gwan SFC files (including <test> & mocks) and run go test
   dev      Start incremental compiler + zero-downtime hot-reload proxy + DevTools UI
   graph    Display Clean Architecture dependency graph & routes
   eject    Compile and verify standalone Go sources for ejecting from gwan

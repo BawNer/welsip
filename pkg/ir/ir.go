@@ -66,28 +66,47 @@ type CodeSection struct {
 
 // Feature represents a parsed features/**/*.gwan SFC.
 type Feature struct {
-	Name         string // e.g. "CreateOrder" or "OrdersCreate"
-	PackageAlias string
-	FilePath     string
-	RelPath      string
-	Route        *Route
-	Contract     *Contract
-	Stores       []StoreDef
-	UseCase      *CodeSection
-	ExtraBlocks  []sfc.Block
-	Injects      []InjectedDep
-	Decorators   []Decorator
-	DesugaredUC  string
-	UsesRuntime  bool
-	UsesFmt      bool
+	Name          string // e.g. "CreateOrder" or "OrdersCreate"
+	PackageAlias  string
+	FilePath      string
+	RelPath       string
+	Route         *Route
+	Cron          *CronDef
+	Subscribe     *SubscribeDef
+	Contract      *Contract
+	Stores        []StoreDef
+	UseCase       *CodeSection
+	TestBlock     *CodeSection
+	ExtraBlocks   []sfc.Block
+	Injects       []InjectedDep
+	Decorators    []Decorator
+	DesugaredUC   string
+	DesugaredTest string
+	TestImports   []string
+	UsesRuntime   bool
+	UsesFmt       bool
 }
 
-// Route represents <route method="..." path="..." status="..." />.
+// Route represents <route method="..." path="..." status="..." auth="..." rateLimit="..." />.
 type Route struct {
-	Method string
-	Path   string
-	Status int
-	Line   int
+	Method    string
+	Path      string
+	Status    int
+	Auth      string
+	RateLimit string
+	Line      int
+}
+
+// CronDef represents <cron every="1m" />.
+type CronDef struct {
+	Every string
+	Line  int
+}
+
+// SubscribeDef represents <subscribe topic="order.created" />.
+type SubscribeDef struct {
+	Topic string
+	Line  int
 }
 
 // Contract represents <contract> with input and output DTO fields.

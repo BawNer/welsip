@@ -20,6 +20,8 @@ jobs:
         run: go test ./...
       - name: Compile orders example
         run: go run ./cmd/gwan build --dir examples/orders
+      - name: Run generated gwan tests for orders example
+        run: go run ./cmd/gwan test --dir examples/orders
       - name: Build generated orders server
         run: |
           cd examples/orders

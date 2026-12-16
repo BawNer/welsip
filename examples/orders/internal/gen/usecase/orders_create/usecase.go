@@ -15,12 +15,14 @@ type Output = ports.OrdersCreateOutput
 type UseCase struct {
 	tx     gwanrt.TxManager
 	orders ports.OrdersRepo
+	bus    gwanrt.EventBus
 }
 
-func New(tx gwanrt.TxManager, orders ports.OrdersRepo) *UseCase {
+func New(tx gwanrt.TxManager, orders ports.OrdersRepo, bus gwanrt.EventBus) *UseCase {
 	return &UseCase{
 		tx:     tx,
 		orders: orders,
+		bus:    bus,
 	}
 }
 
@@ -43,12 +45,15 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 
 //line features/orders/create.gwan:20
 // gwan:inject orders
+// gwan:inject bus
 
 // gwan:decorator @tx
 // gwan:decorator @trace
 func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	orders := uc.orders
 	_ = orders
+	bus := uc.bus
+	_ = bus
 
 	_fSrc0 := in.Items
 	_fOut0 := _fSrc0[:0:0]
@@ -64,14 +69,14 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	_s0_1 := gwanrt.Group2(_g0, computeShipping, _g0.Ctx(), len(validItems))
 	if _gerr0 := _g0.Wait(); _gerr0 != nil {
 		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/create.gwan:27: %w", _gerr0)
+		return _z0_0, fmt.Errorf("features/orders/create.gwan:28: %w", _gerr0)
 	}
 	_, shipping := _s0_0.Val(), _s0_1.Val()
 
 	_t0_0, _err0 := domain.NewOrder(in.UserID, validItems)
 	if _err0 != nil {
 		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/create.gwan:43: %w", _err0)
+		return _z0_0, fmt.Errorf("features/orders/create.gwan:44: %w", _err0)
 	}
 	order := _t0_0
 	order.Total += shipping
@@ -79,14 +84,20 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 
 	if _err1 := orders.Save(ctx, order); _err1 != nil {
 		var _z1_0 Output
-		return _z1_0, fmt.Errorf("features/orders/create.gwan:52: %w", _err1)
+		return _z1_0, fmt.Errorf("features/orders/create.gwan:53: %w", _err1)
 	}
 
-	return Output{
+	out := Output{
 		OrderID: order.ID,
 		Total:   order.Total,
 		Status:  order.Status,
-	}, nil
+	}
+	if _err2 := bus.Publish(ctx, "order.created", out); _err2 != nil {
+		var _z2_0 Output
+		return _z2_0, fmt.Errorf("features/orders/create.gwan:63: %w", _err2)
+	}
+
+	return out, nil
 }
 
 func checkUserQuota(ctx context.Context, userID string) (bool, error) {

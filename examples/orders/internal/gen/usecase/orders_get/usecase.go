@@ -7,17 +7,20 @@ import (
 	"gwan/runtime/gwanrt"
 	"orders/internal/gen/domain"
 	"orders/internal/gen/ports"
+	"time"
 )
 
 type Input = ports.OrdersGetInput
 type Output = ports.OrdersGetOutput
 
 type UseCase struct {
+	cache  gwanrt.CacheStore
 	orders ports.OrdersRepo
 }
 
-func New(orders ports.OrdersRepo) *UseCase {
+func New(cache gwanrt.CacheStore, orders ports.OrdersRepo) *UseCase {
 	return &UseCase{
+		cache:  cache,
 		orders: orders,
 	}
 }
@@ -28,6 +31,21 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 		var err error
 		out, err = uc.execute(ctx, in)
 		return err
+	}
+	prevCache := run
+	run = func(ctx context.Context) error {
+		_ck := fmt.Sprintf("OrdersGet:%v", in.ID)
+		_res, _cerr := gwanrt.Cached[Output](ctx, uc.cache, _ck, 30000000000*time.Nanosecond, func(ctx context.Context) (Output, error) {
+			if err := prevCache(ctx); err != nil {
+				return Output{}, err
+			}
+			return out, nil
+		})
+		if _cerr != nil {
+			return _cerr
+		}
+		out = _res
+		return nil
 	}
 	prevTrace := run
 	run = func(ctx context.Context) error { return gwanrt.Trace(ctx, "orders.get", prevTrace) }
@@ -40,6 +58,7 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 //line features/orders/get.gwan:14
 // gwan:inject orders
 
+// gwan:decorator @cache
 // gwan:decorator @trace
 func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	orders := uc.orders
@@ -48,7 +67,7 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 	_t0_0, _err0 := orders.GetByID(ctx, in.ID)
 	if _err0 != nil {
 		var _z0_0 Output
-		return _z0_0, fmt.Errorf("features/orders/get.gwan:18: %w", _err0)
+		return _z0_0, fmt.Errorf("features/orders/get.gwan:19: %w", _err0)
 	}
 	order := _t0_0
 	if order == nil {
