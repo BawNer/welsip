@@ -88,6 +88,10 @@ func (sr *statusRecorder) WriteHeader(code int) {
 	sr.ResponseWriter.WriteHeader(code)
 }
 
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
+}
+
 func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -292,7 +296,7 @@ func instrument(method, routePath string, next http.HandlerFunc) http.HandlerFun
 			b.WriteString(emitFromBinding(fld, fIdx, hasRouteAuth))
 		}
 		for _, fld := range formBodyFields {
-			b.WriteString(emitValueBinding(fld, fmt.Sprintf("r.FormValue(%q)", fld.JSONName), "form", hasRouteAuth))
+			b.WriteString(emitValueBinding(fld, fmt.Sprintf("r.FormValue(%q)", fld.JSONName), "form", fld.JSONName, hasRouteAuth))
 		}
 
 		if f.Contract != nil {
@@ -455,13 +459,17 @@ func emitFromBinding(fld ir.Field, idx int, hasRouteAuth bool) string {
 	default:
 		return ""
 	}
-	return emitValueBinding(fld, expr, srcKind, hasRouteAuth)
+	return emitValueBinding(fld, expr, srcKind, key, hasRouteAuth)
 }
 
-func emitParamErrCall(fld ir.Field, srcKind string, hasRouteAuth bool, defaultMsgExpr string) string {
+func emitParamErrCall(fld ir.Field, srcKind, paramKey string, hasRouteAuth bool, defaultMsgExpr string) string {
 	switch srcKind {
 	case "path":
-		return fmt.Sprintf("\t\t\t\terrWriter(w, r, welsiprt.MapPathParamError(cfg.PathParamError, %q, _raw, _err, %s))\n", fld.JSONName, defaultMsgExpr)
+		pathField := paramKey
+		if pathField == "" {
+			pathField = fld.JSONName
+		}
+		return fmt.Sprintf("\t\t\t\terrWriter(w, r, welsiprt.MapPathParamError(cfg.PathParamError, %q, _raw, _err, %s))\n", pathField, defaultMsgExpr)
 	case "auth":
 		if hasRouteAuth {
 			return "\t\t\t\tauthErrWriter(w, r, welsiprt.ErrUnauthorized)\n"
@@ -472,7 +480,7 @@ func emitParamErrCall(fld ir.Field, srcKind string, hasRouteAuth bool, defaultMs
 	}
 }
 
-func emitValueBinding(fld ir.Field, expr, srcKind string, hasRouteAuth bool) string {
+func emitValueBinding(fld ir.Field, expr, srcKind, paramKey string, hasRouteAuth bool) string {
 	switch fld.Type {
 	case "string":
 		return fmt.Sprintf("\t\tin.%s = %s\n", fld.Name, expr)
@@ -480,29 +488,29 @@ func emitValueBinding(fld ir.Field, expr, srcKind string, hasRouteAuth bool) str
 		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\tin.%s = &_raw\n\t\t}\n", expr, fld.Name)
 	case "int":
 		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.Atoi(_raw)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n",
-			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be an integer"`), fld.Name)
+			expr, emitParamErrCall(fld, srcKind, paramKey, hasRouteAuth, `"must be an integer"`), fld.Name)
 	case "*int":
 		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.Atoi(_raw)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = &_v\n\t\t}\n",
-			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be an integer"`), fld.Name)
+			expr, emitParamErrCall(fld, srcKind, paramKey, hasRouteAuth, `"must be an integer"`), fld.Name)
 	case "int64":
 		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseInt(_raw, 10, 64)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n",
-			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be an integer"`), fld.Name)
+			expr, emitParamErrCall(fld, srcKind, paramKey, hasRouteAuth, `"must be an integer"`), fld.Name)
 	case "*int64":
 		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseInt(_raw, 10, 64)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = &_v\n\t\t}\n",
-			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be an integer"`), fld.Name)
+			expr, emitParamErrCall(fld, srcKind, paramKey, hasRouteAuth, `"must be an integer"`), fld.Name)
 	case "bool":
 		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseBool(_raw)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = _v\n\t\t}\n",
-			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be a boolean"`), fld.Name)
+			expr, emitParamErrCall(fld, srcKind, paramKey, hasRouteAuth, `"must be a boolean"`), fld.Name)
 	case "*bool":
 		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\t_v, _err := strconv.ParseBool(_raw)\n\t\t\tif _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t\tin.%s = &_v\n\t\t}\n",
-			expr, emitParamErrCall(fld, srcKind, hasRouteAuth, `"must be a boolean"`), fld.Name)
+			expr, emitParamErrCall(fld, srcKind, paramKey, hasRouteAuth, `"must be a boolean"`), fld.Name)
 	default:
 		if strings.HasPrefix(fld.Type, "*") {
 			return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\tif _err := welsiprt.UnmarshalTextPtr(&in.%s, _raw); _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t}\n",
-				expr, fld.Name, emitParamErrCall(fld, srcKind, hasRouteAuth, `"invalid value: " + _err.Error()`))
+				expr, fld.Name, emitParamErrCall(fld, srcKind, paramKey, hasRouteAuth, `"invalid value: " + _err.Error()`))
 		}
 		return fmt.Sprintf("\t\tif _raw := %s; _raw != \"\" {\n\t\t\tif _err := welsiprt.UnmarshalTextValue(&in.%s, _raw); _err != nil {\n%s\t\t\t\treturn\n\t\t\t}\n\t\t}\n",
-			expr, fld.Name, emitParamErrCall(fld, srcKind, hasRouteAuth, `"invalid value: " + _err.Error()`))
+			expr, fld.Name, emitParamErrCall(fld, srcKind, paramKey, hasRouteAuth, `"invalid value: " + _err.Error()`))
 	}
 }
 

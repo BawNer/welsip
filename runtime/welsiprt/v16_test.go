@@ -1,11 +1,13 @@
 package welsiprt
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -238,5 +240,71 @@ func TestJSONFallbackMiddleware(t *testing.T) {
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ok", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("200 route altered: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+type mockHijackFlushRW struct {
+	http.ResponseWriter
+	hijacked bool
+	flushed  bool
+}
+
+func (m *mockHijackFlushRW) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	m.hijacked = true
+	return nil, nil, nil
+}
+
+func (m *mockHijackFlushRW) Flush() {
+	m.flushed = true
+}
+
+// unwrapOnlyRW mimics a middleware recorder (like HTTPAccessLog) that implements Unwrap() without Hijack()/Flush().
+type unwrapOnlyRW struct {
+	http.ResponseWriter
+}
+
+func (u *unwrapOnlyRW) Unwrap() http.ResponseWriter {
+	return u.ResponseWriter
+}
+
+func TestJSONFallbackWriterHijackAndFlushThroughUnwrapChain(t *testing.T) {
+	base := &mockHijackFlushRW{ResponseWriter: httptest.NewRecorder()}
+
+	var wsHijackedDirect, rcHijacked, rcFlushed bool
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Simulate coder/websocket stopping on first http.Hijacker wrapper (jsonFallbackWriter).
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Fatal("expected w to implement http.Hijacker")
+		}
+		if _, _, err := hj.Hijack(); err != nil {
+			t.Fatalf("direct Hijack() failed through Unwrap wrapper: %v", err)
+		}
+		wsHijackedDirect = true
+
+		rc := http.NewResponseController(w)
+		if err := rc.Flush(); err != nil {
+			t.Fatalf("ResponseController.Flush() failed: %v", err)
+		}
+		rcFlushed = true
+		if _, _, err := rc.Hijack(); err != nil {
+			t.Fatalf("ResponseController.Hijack() failed: %v", err)
+		}
+		rcHijacked = true
+	})
+
+	unwrapMW := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(&unwrapOnlyRW{ResponseWriter: w}, r)
+		})
+	}
+
+	// Outer chain wraps base in two Unwrap()-only layers (unwrapOnlyRW + AccessLogMiddleware) OUTSIDE JSONFallbackMiddleware.
+	h := unwrapMW(AccessLogMiddleware(JSONFallbackMiddleware(nil)(inner)))
+	h.ServeHTTP(base, httptest.NewRequest(http.MethodGet, "/ws", nil))
+
+	if !wsHijackedDirect || !rcHijacked || !rcFlushed || !base.hijacked || !base.flushed {
+		t.Fatalf("expected all Hijack/Flush calls to succeed through Unwrap chain: direct=%v rcH=%v rcF=%v baseH=%v baseF=%v",
+			wsHijackedDirect, rcHijacked, rcFlushed, base.hijacked, base.flushed)
 	}
 }
