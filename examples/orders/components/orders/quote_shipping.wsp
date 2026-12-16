@@ -1,0 +1,41 @@
+<contract>
+  input {
+    UserID    string @validate("required")
+    ItemCount int    @validate("min=1")
+  }
+
+  output {
+    ShippingCost int64
+    Eligible     bool
+  }
+</contract>
+
+<usecase>
+  @cache(ttl="1m", key="in.UserID")
+  @trace("orders.quote_shipping")
+  async func Execute(in Input) (Output, error) {
+    if in.ItemCount <= 0 {
+      return Output{ShippingCost: 0, Eligible: false}, nil
+    }
+    return Output{ShippingCost: 100, Eligible: true}, nil
+  }
+</usecase>
+
+<test>
+  func TestQuoteShippingAndValidation(t *testing.T) {
+    comp := New(welsiprt.NewMemoryCache())
+    out, err := comp.Execute(context.Background(), Input{UserID: "u-1", ItemCount: 2})
+    if err != nil {
+      t.Fatalf("Execute failed: %v", err)
+    }
+    if out.ShippingCost != 100 || !out.Eligible {
+      t.Fatalf("unexpected quote: %+v", out)
+    }
+
+    _, valErr := comp.Execute(context.Background(), Input{UserID: "", ItemCount: 0})
+    var ve *welsiprt.ValidationError
+    if !errors.As(valErr, &ve) || ve.Fields["user_id"] == "" || ve.Fields["item_count"] == "" {
+      t.Fatalf("expected validation error for user_id and item_count, got %v", valErr)
+    }
+  }
+</test>

@@ -11,6 +11,7 @@ import (
 	httpstd "orders/internal/gen/adapters/httpstd"
 	memstore "orders/internal/gen/adapters/memstore"
 	rpcadapter "orders/internal/gen/adapters/rpc"
+	cmp_orders_quote_shipping "orders/internal/gen/components/orders_quote_shipping"
 	"orders/internal/gen/ports"
 	uc_orders_create "orders/internal/gen/usecase/orders_create"
 	uc_orders_get "orders/internal/gen/usecase/orders_get"
@@ -26,27 +27,28 @@ type extraRoute struct {
 }
 
 type appOptions struct {
-	middlewares              []func(http.Handler) http.Handler
-	extraRoutes              []extraRoute
-	shutdownHooks            []func(context.Context) error
-	errorWriter              welsiprt.ErrorWriter
-	authErrorHandler         welsiprt.ErrorWriter
-	authorizer               welsiprt.Authorizer
-	rateLimitStore           welsiprt.RateLimitStore
-	trustedProxies           []netip.Prefix
-	csrfConfig               *welsiprt.CSRFConfig
-	disableDefaultMiddleware bool
-	disableInternalRoutes    bool
-	basePath                 string
-	maxBodyBytes             int64
-	maxMultipartBytes        int64
-	pathParamError           welsiprt.PathParamErrorFunc
-	jsonFallback             bool
-	backgroundPool           *welsiprt.BackgroundPool
-	provOrdersRepo           ports.OrdersRepo
-	provTxManager            welsiprt.TxManager
-	provCacheStore           welsiprt.CacheStore
-	provEventBus             welsiprt.EventBus
+	middlewares                      []func(http.Handler) http.Handler
+	extraRoutes                      []extraRoute
+	shutdownHooks                    []func(context.Context) error
+	errorWriter                      welsiprt.ErrorWriter
+	authErrorHandler                 welsiprt.ErrorWriter
+	authorizer                       welsiprt.Authorizer
+	rateLimitStore                   welsiprt.RateLimitStore
+	trustedProxies                   []netip.Prefix
+	csrfConfig                       *welsiprt.CSRFConfig
+	disableDefaultMiddleware         bool
+	disableInternalRoutes            bool
+	basePath                         string
+	maxBodyBytes                     int64
+	maxMultipartBytes                int64
+	pathParamError                   welsiprt.PathParamErrorFunc
+	jsonFallback                     bool
+	backgroundPool                   *welsiprt.BackgroundPool
+	provOrdersRepo                   ports.OrdersRepo
+	provTxManager                    welsiprt.TxManager
+	provCacheStore                   welsiprt.CacheStore
+	provEventBus                     welsiprt.EventBus
+	compOrdersQuoteShippingComponent ports.OrdersQuoteShippingComponent
 }
 
 // AppOption customizes BuildApp with escape-hatch middleware, routes, runtime providers, or shutdown hooks.
@@ -183,6 +185,10 @@ func WithEventBus(v welsiprt.EventBus) AppOption {
 	return func(o *appOptions) { o.provEventBus = v }
 }
 
+func WithOrdersQuoteShippingComponent(v ports.OrdersQuoteShippingComponent) AppOption {
+	return func(o *appOptions) { o.compOrdersQuoteShippingComponent = v }
+}
+
 type App struct {
 	Handler      http.Handler
 	StartWorkers func(context.Context)
@@ -232,7 +238,14 @@ func BuildApp(opts ...AppOption) *App {
 		eventBus = welsiprt.NewMemoryEventBus()
 	}
 	_ = eventBus
-	ordersCreateUC := uc_orders_create.New(txManager, ordersRepo, eventBus)
+	var ordersQuoteShippingComp ports.OrdersQuoteShippingComponent
+	if cfg.compOrdersQuoteShippingComponent != nil {
+		ordersQuoteShippingComp = cfg.compOrdersQuoteShippingComponent
+	} else {
+		ordersQuoteShippingComp = cmp_orders_quote_shipping.New(cacheStore)
+	}
+	_ = ordersQuoteShippingComp
+	ordersCreateUC := uc_orders_create.New(txManager, ordersRepo, eventBus, ordersQuoteShippingComp)
 	ordersGetUC := uc_orders_get.New(cacheStore, ordersRepo)
 	ordersListUC := uc_orders_list.New(ordersRepo)
 	ordersOnCreatedUC := uc_orders_on_created.New()

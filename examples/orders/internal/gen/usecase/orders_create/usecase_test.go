@@ -6,10 +6,11 @@ import (
 	"github.com/BawNer/welsip/runtime/welsiprt"
 	"orders/internal/gen/domain"
 	"orders/internal/gen/mocks"
+	"orders/internal/gen/ports"
 	"testing"
 )
 
-//line features/orders/create.wsp:60
+//line features/orders/create.wsp:54
 func TestCreateOrderPublishesEventAndSaves(t *testing.T) {
 	var saved *domain.Order
 	repo := &mocks.MockOrdersRepo{
@@ -24,8 +25,13 @@ func TestCreateOrderPublishesEventAndSaves(t *testing.T) {
 		gotTopic = "order.created"
 		return nil
 	})
+	shippingMock := &mocks.MockOrdersQuoteShippingComponent{
+		ExecuteFunc: func(ctx context.Context, in ports.OrdersQuoteShippingInput) (ports.OrdersQuoteShippingOutput, error) {
+			return ports.OrdersQuoteShippingOutput{ShippingCost: 100, Eligible: true}, nil
+		},
+	}
 
-	uc := New(welsiprt.NoopTxManager{}, repo, bus)
+	uc := New(welsiprt.NoopTxManager{}, repo, bus, shippingMock)
 	out, err := uc.Execute(context.Background(), Input{
 		UserID: "u-1",
 		Items:  []domain.OrderItem{{SKU: "A1", Qty: 2, Price: 500}},
@@ -33,7 +39,7 @@ func TestCreateOrderPublishesEventAndSaves(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute failed: %v", err)
 	}
-	if out.Total != 1100 || saved == nil || repo.SaveCalls != 1 || gotTopic != "order.created" {
-		t.Fatalf("unexpected result: out=%+v saved=%v calls=%d topic=%q", out, saved, repo.SaveCalls, gotTopic)
+	if out.Total != 1100 || saved == nil || repo.SaveCalls != 1 || shippingMock.ExecuteCalls != 1 || gotTopic != "order.created" {
+		t.Fatalf("unexpected result: out=%+v saved=%v calls=%d shippingCalls=%d topic=%q", out, saved, repo.SaveCalls, shippingMock.ExecuteCalls, gotTopic)
 	}
 }

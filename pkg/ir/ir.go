@@ -17,6 +17,7 @@ type Project struct {
 	LintOpenAPIIgnore []string
 	UseCaseLayout     string // "per-feature" (default) or "grouped"
 	Domain            []DomainFile
+	Components        []Feature
 	Features          []Feature
 }
 
@@ -105,12 +106,13 @@ type CodeSection struct {
 	RelPath   string
 }
 
-// Feature represents a parsed features/**/*.wsp SFC.
+// Feature represents a parsed features/**/*.wsp or components/**/*.wsp SFC.
 type Feature struct {
 	Name          string // e.g. "CreateOrder" or "OrdersCreate"
 	PackageAlias  string
 	FilePath      string
 	RelPath       string
+	IsComponent   bool
 	Route         *Route
 	RPC           *RPCDef
 	Cron          *CronDef
@@ -188,6 +190,19 @@ func (c *Contract) HasNormalize() bool {
 	}
 	for _, fld := range c.Input {
 		if len(fld.Normalize) > 0 && (fld.Type == "string" || fld.Type == "*string" || fld.Type == "welsiprt.Nullable[string]") {
+			return true
+		}
+	}
+	return false
+}
+
+// HasValidation reports whether any input field triggers generated Input.Validate() rules.
+func (c *Contract) HasValidation() bool {
+	if c == nil {
+		return false
+	}
+	for _, fld := range c.Input {
+		if len(fld.Validate) > 0 || len(fld.ValidationRules) > 0 {
 			return true
 		}
 	}

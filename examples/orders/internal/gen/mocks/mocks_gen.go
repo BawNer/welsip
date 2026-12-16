@@ -75,6 +75,23 @@ func (m *MockOrdersOnCreatedUseCase) Execute(ctx context.Context, in ports.Order
 
 var _ ports.OrdersOnCreatedUseCase = (*MockOrdersOnCreatedUseCase)(nil)
 
+type MockOrdersQuoteShippingComponent struct {
+	ExecuteFunc  func(ctx context.Context, in ports.OrdersQuoteShippingInput) (ports.OrdersQuoteShippingOutput, error)
+	ExecuteCalls int
+}
+
+func (m *MockOrdersQuoteShippingComponent) Execute(ctx context.Context, in ports.OrdersQuoteShippingInput) (ports.OrdersQuoteShippingOutput, error) {
+	m.ExecuteCalls++
+	if m.ExecuteFunc != nil {
+		return m.ExecuteFunc(ctx, in)
+	}
+	var _z0 ports.OrdersQuoteShippingOutput
+	var _z1 error
+	return _z0, _z1
+}
+
+var _ ports.OrdersQuoteShippingComponent = (*MockOrdersQuoteShippingComponent)(nil)
+
 type MockOrdersRepo struct {
 	SaveFunc     func(ctx context.Context, item *domain.Order) error
 	SaveCalls    int

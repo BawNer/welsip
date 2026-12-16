@@ -14,7 +14,7 @@ type fileSig struct {
 	size    int64
 }
 
-// Watch polls domain/, features/, and welsip.json and emits an event on changes,
+// Watch polls domain/, components/, features/, and welsip.json and emits an event on changes,
 // debounced by debounceDuration (default 150ms).
 func Watch(ctx context.Context, projectDir string, debounceDuration time.Duration, onChange func([]string)) {
 	if debounceDuration <= 0 {
@@ -69,7 +69,7 @@ func snapshot(projectDir string) map[string]fileSig {
 		out["welsip.json"] = fileSig{modTime: info.ModTime().UnixNano(), size: info.Size()}
 	}
 
-	for _, sub := range []string{"domain", "features"} {
+	for _, sub := range []string{"domain", "components", "features"} {
 		root := filepath.Join(projectDir, sub)
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {

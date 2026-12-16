@@ -156,3 +156,58 @@ func writeWSFile(t *testing.T, p, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestWorkspaceComponentDefinitionAndAnalyzeDiagnostics(t *testing.T) {
+	root := t.TempDir()
+	compPath := filepath.Join(root, "components", "orders", "quote_shipping.wsp")
+	writeWSFile(t, compPath, `<contract>
+  input {
+    ItemCount int
+  }
+  output {
+    Cost int64
+  }
+</contract>
+
+<usecase>
+  func Execute(ctx context.Context, in Input) (Output, error) {
+    return Output{Cost: 100}, nil
+  }
+</usecase>
+`)
+
+	idx := BuildWorkspaceIndex(root, nil)
+	locs := idx.FindDefinition("ports.OrdersQuoteShippingComponent")
+	if len(locs) == 0 || !strings.HasSuffix(locs[0].URI, "components/orders/quote_shipping.wsp") {
+		t.Fatalf("expected definition in components/orders/quote_shipping.wsp, got %+v", locs)
+	}
+
+	// AnalyzeDocument should reject <route> and @from(...) inside components/
+	badURI := "file:///tmp/app/components/orders/bad.wsp"
+	badContent := `<route method="GET" path="/bad" />
+<contract>
+  input {
+    ID string @from("path.id")
+  }
+  output {}
+</contract>
+<usecase>
+  func Execute(ctx context.Context, in Input) (Output, error) {
+    return Output{}, nil
+  }
+</usecase>
+`
+	diags := AnalyzeDocument(badURI, badContent)
+	var sawRouteErr, sawFromErr bool
+	for _, d := range diags {
+		if strings.Contains(d.Message, "<route> block is not allowed in components/") {
+			sawRouteErr = true
+		}
+		if strings.Contains(d.Message, `@from("path.id") is not allowed in components/`) {
+			sawFromErr = true
+		}
+	}
+	if !sawRouteErr || !sawFromErr {
+		t.Fatalf("expected both <route> and @from diagnostics in component, got %+v", diags)
+	}
+}

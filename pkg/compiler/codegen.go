@@ -39,38 +39,49 @@ func generateCoreFiles(proj *ir.Project, domainBlocks map[string]string, domainI
 		})
 	}
 
-	// 2. Ports: internal/gen/ports/usecases.go
+	// 2. Ports: internal/gen/ports/usecases.go (+ internal/gen/ports/components.go when components exist)
 	files = append(files, plugin.GeneratedFile{
 		RelPath: path.Join(proj.OutDir, "ports", "usecases.go"),
-		Content: emitUseCasePorts(proj, entitySet),
+		Content: emitContractPorts(proj, proj.Features, entitySet, "UseCase"),
 		IsGo:    true,
 	})
+	if len(proj.Components) > 0 {
+		files = append(files, plugin.GeneratedFile{
+			RelPath: path.Join(proj.OutDir, "ports", "components.go"),
+			Content: emitContractPorts(proj, proj.Components, entitySet, "Component"),
+			IsGo:    true,
+		})
+	}
 
-	// 3. UseCases: internal/gen/usecase/<pkg>/<file>.go (+ optional <file>_test.go)
-	for _, feat := range proj.Features {
-		dirRel, _, _, _, grouped := useCasePkgInfo(proj, feat)
-		ucFile := "usecase.go"
-		testFile := "usecase_test.go"
-		if grouped {
-			base := ir.ToSnakeCase(feat.Name)
-			ucFile = base + ".go"
-			testFile = base + "_test.go"
-		}
-		if feat.UseCase != nil {
-			files = append(files, plugin.GeneratedFile{
-				RelPath: path.Join(proj.OutDir, "usecase", dirRel, ucFile),
-				Content: emitUseCaseFile(proj, feat, ucImports[feat.RelPath]),
-				IsGo:    true,
-			})
-		}
-		if feat.TestBlock != nil && strings.TrimSpace(feat.DesugaredTest) != "" {
-			files = append(files, plugin.GeneratedFile{
-				RelPath: path.Join(proj.OutDir, "usecase", dirRel, testFile),
-				Content: emitUseCaseTestFile(proj, feat),
-				IsGo:    true,
-			})
+	// 3. Components & UseCases: internal/gen/{components,usecase}/<pkg>/<file>.go (+ optional *_test.go)
+	emitUnits := func(units []ir.Feature, baseFolder, singleFile, singleTestFile string) {
+		for _, unit := range units {
+			dirRel, _, _, _, grouped := useCasePkgInfo(proj, unit)
+			codeFile := singleFile
+			testFile := singleTestFile
+			if grouped {
+				base := ir.ToSnakeCase(unit.Name)
+				codeFile = base + ".go"
+				testFile = base + "_test.go"
+			}
+			if unit.UseCase != nil {
+				files = append(files, plugin.GeneratedFile{
+					RelPath: path.Join(proj.OutDir, baseFolder, dirRel, codeFile),
+					Content: emitUseCaseFile(proj, unit, ucImports[unit.RelPath]),
+					IsGo:    true,
+				})
+			}
+			if unit.TestBlock != nil && strings.TrimSpace(unit.DesugaredTest) != "" {
+				files = append(files, plugin.GeneratedFile{
+					RelPath: path.Join(proj.OutDir, baseFolder, dirRel, testFile),
+					Content: emitUseCaseTestFile(proj, unit),
+					IsGo:    true,
+				})
+			}
 		}
 	}
+	emitUnits(proj.Components, "components", "component.go", "component_test.go")
+	emitUnits(proj.Features, "usecase", "usecase.go", "usecase_test.go")
 
 	// 4. DI wiring: internal/gen/di/wire_gen.go
 	diCode, err := emitDIFile(proj, diProviders, serverMounts)
@@ -180,18 +191,19 @@ func emitCodeBlockWithLineDirective(b *strings.Builder, relPath string, startLin
 	b.WriteString("\n")
 }
 
-func emitUseCasePorts(proj *ir.Project, entitySet map[string]bool) string {
-	impSet := map[string]struct{}{
-		"context": {},
+func emitContractPorts(proj *ir.Project, items []ir.Feature, entitySet map[string]bool, ifaceSuffix string) string {
+	impSet := map[string]struct{}{}
+	if len(items) > 0 {
+		impSet["context"] = struct{}{}
 	}
 	aliasImports := map[string]string{}
 	needsStrings := false
 	needsUTF8 := false
 	needsRuntime := false
 	hasDomainRef := false
-	outAppends := make([]string, len(proj.Features))
+	outAppends := make([]string, len(items))
 
-	for i, f := range proj.Features {
+	for i, f := range items {
 		if f.Contract == nil {
 			continue
 		}
@@ -261,10 +273,10 @@ func emitUseCasePorts(proj *ir.Project, entitySet map[string]bool) string {
 	b.WriteString("package ports\n\n")
 	writeImportBlockAliased(&b, impSet, aliasImports)
 
-	for i, f := range proj.Features {
+	for i, f := range items {
 		inName := f.Name + "Input"
 		outName := f.Name + "Output"
-		ucName := f.Name + "UseCase"
+		ifaceName := f.Name + ifaceSuffix
 
 		b.WriteString(fmt.Sprintf("type %s struct {\n", inName))
 		if f.Contract != nil {
@@ -319,7 +331,7 @@ func emitUseCasePorts(proj *ir.Project, entitySet map[string]bool) string {
 			}
 		}
 
-		b.WriteString(fmt.Sprintf("type %s interface {\n", ucName))
+		b.WriteString(fmt.Sprintf("type %s interface {\n", ifaceName))
 		b.WriteString(fmt.Sprintf("\tExecute(ctx context.Context, in %s) (%s, error)\n", inName, outName))
 		b.WriteString("}\n\n")
 	}
@@ -753,6 +765,24 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 }
 
 func useCasePkgInfo(proj *ir.Project, feat ir.Feature) (dirRel, pkgName, structName, ctorName string, grouped bool) {
+	if feat.IsComponent {
+		if proj.UseCaseLayout != "grouped" {
+			snake := ir.ToSnakeCase(feat.Name)
+			return snake, snake, "Component", "New", false
+		}
+		sub := strings.TrimPrefix(feat.RelPath, "components/")
+		pkg := "comp"
+		if idx := strings.IndexByte(sub, '/'); idx > 0 {
+			seg := ir.ToSnakeCase(sub[:idx])
+			if seg != "" {
+				pkg = seg
+			}
+		}
+		if token.Lookup(pkg).IsKeyword() {
+			pkg += "_cmp"
+		}
+		return pkg, pkg, feat.Name + "Component", "New" + feat.Name, true
+	}
 	if proj.UseCaseLayout != "grouped" {
 		snake := ir.ToSnakeCase(feat.Name)
 		return snake, snake, "UseCase", "New", false
@@ -907,8 +937,19 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	}
 	b.WriteString("\t}\n}\n\n")
 
-	// Public Execute method (direct when no decorators are attached; wrapped pipeline otherwise)
+	// Public Execute method (components auto-normalize & auto-validate; direct when no decorators are attached)
+	autoNorm := feat.IsComponent && feat.Contract.HasNormalize()
+	autoVal := feat.IsComponent && feat.Contract.HasValidation()
 	b.WriteString(fmt.Sprintf("func (uc *%s) Execute(ctx context.Context, in %s) (%s, error) {\n", structName, inType, outType))
+	if autoNorm {
+		b.WriteString("\tin.Normalize()\n")
+	}
+	if autoVal {
+		b.WriteString("\tif err := in.Validate(); err != nil {\n")
+		b.WriteString(fmt.Sprintf("\t\tvar _zero %s\n", outType))
+		b.WriteString("\t\treturn _zero, err\n")
+		b.WriteString("\t}\n")
+	}
 	if !hasDecorators {
 		b.WriteString("\treturn uc.execute(ctx, in)\n")
 		b.WriteString("}\n\n")
@@ -971,7 +1012,11 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 	b.WriteString(fmt.Sprintf("//line %s:%d\n", feat.RelPath, feat.UseCase.StartLine))
 	b.WriteString(ucBody)
 	b.WriteString("\n\n")
-	b.WriteString(fmt.Sprintf("var _ ports.%sUseCase = (*%s)(nil)\n", feat.Name, structName))
+	ifaceSuffix := "UseCase"
+	if feat.IsComponent {
+		ifaceSuffix = "Component"
+	}
+	b.WriteString(fmt.Sprintf("var _ ports.%s%s = (*%s)(nil)\n", feat.Name, ifaceSuffix, structName))
 
 	return b.String()
 }
@@ -1233,6 +1278,11 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		}
 	}
 
+	sortedComponents, err := TopoSortComponents(proj.Components)
+	if err != nil {
+		return "", err
+	}
+
 	needsTx := false
 	needsCache := false
 	needsBus := false
@@ -1243,6 +1293,34 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		if m.NeedsAuth {
 			needsAuth = true
 		}
+	}
+
+	scanUnitNeeds := func(u ir.Feature) {
+		for _, d := range u.Decorators {
+			switch d.Name {
+			case "tx":
+				needsTx = true
+			case "cache":
+				needsCache = true
+			}
+		}
+		for _, dep := range u.Injects {
+			switch dep.Type {
+			case "welsiprt.EventBus":
+				needsBus = true
+			case "welsiprt.CacheStore":
+				needsCache = true
+			case "welsiprt.TxManager":
+				needsTx = true
+			}
+		}
+	}
+
+	for _, c := range sortedComponents {
+		dirRel, _, _, _, _ := useCasePkgInfo(proj, c)
+		compPkg := path.Join(proj.ModulePath, proj.OutDir, "components", dirRel)
+		impMap[compPkg] = "cmp_" + dirRel
+		scanUnitNeeds(c)
 	}
 
 	for _, f := range proj.Features {
@@ -1260,24 +1338,7 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		ucPkg := path.Join(proj.ModulePath, proj.OutDir, "usecase", dirRel)
 		alias := "uc_" + dirRel
 		impMap[ucPkg] = alias
-		for _, d := range f.Decorators {
-			switch d.Name {
-			case "tx":
-				needsTx = true
-			case "cache":
-				needsCache = true
-			}
-		}
-		for _, dep := range f.Injects {
-			switch dep.Type {
-			case "welsiprt.EventBus":
-				needsBus = true
-			case "welsiprt.CacheStore":
-				needsCache = true
-			case "welsiprt.TxManager":
-				needsTx = true
-			}
-		}
+		scanUnitNeeds(f)
 	}
 
 	if needsTx && byPort["welsiprt.TxManager"] == nil {
@@ -1314,7 +1375,7 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 	}
 
 	var orderedProviders []*diProviderEntry
-	needsPorts := hasSubs || needsCron
+	needsPorts := hasSubs || needsCron || len(sortedComponents) > 0
 	needsOS := false
 	for _, pt := range portOrder {
 		e := byPort[pt]
@@ -1347,6 +1408,35 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		if e.Builtin == "auth" && !e.External && e.Expr == "" {
 			needsOS = true
 		}
+	}
+
+	type diCompEntry struct {
+		Comp    ir.Feature
+		Alias   string
+		Ctor    string
+		VarName string
+		Port    string
+		Field   string
+		OptName string
+	}
+	var compEntries []diCompEntry
+	for _, c := range sortedComponents {
+		dirRel, _, _, ctorName, _ := useCasePkgInfo(proj, c)
+		optBase := "With" + c.Name + "Component"
+		optName := optBase
+		for suffix := 2; reservedOpts[optName]; suffix++ {
+			optName = fmt.Sprintf("%s%d", optBase, suffix)
+		}
+		reservedOpts[optName] = true
+		compEntries = append(compEntries, diCompEntry{
+			Comp:    c,
+			Alias:   "cmp_" + dirRel,
+			Ctor:    ctorName,
+			VarName: lowerFirst(c.Name) + "Comp",
+			Port:    "ports." + c.Name + "Component",
+			Field:   "comp" + strings.TrimPrefix(optName, "With"),
+			OptName: optName,
+		})
 	}
 
 	impMap["context"] = ""
@@ -1411,6 +1501,9 @@ type appOptions struct {
 `)
 	for _, e := range orderedProviders {
 		b.WriteString(fmt.Sprintf("\t%s %s\n", e.Field, e.PortType))
+	}
+	for _, ce := range compEntries {
+		b.WriteString(fmt.Sprintf("\t%s %s\n", ce.Field, ce.Port))
 	}
 	b.WriteString(`}
 
@@ -1538,6 +1631,11 @@ func WithBackgroundPool(p *welsiprt.BackgroundPool) AppOption {
 		b.WriteString(fmt.Sprintf("\treturn func(o *appOptions) { o.%s = v }\n", e.Field))
 		b.WriteString("}\n\n")
 	}
+	for _, ce := range compEntries {
+		b.WriteString(fmt.Sprintf("func %s(v %s) AppOption {\n", ce.OptName, ce.Port))
+		b.WriteString(fmt.Sprintf("\treturn func(o *appOptions) { o.%s = v }\n", ce.Field))
+		b.WriteString("}\n\n")
+	}
 
 	b.WriteString(`type App struct {
 	Handler      http.Handler
@@ -1605,21 +1703,11 @@ func BuildApp(opts ...AppOption) *App {
 		b.WriteString(fmt.Sprintf("\t_ = %s\n", e.VarName))
 	}
 
-	var routedUCVars []string
-	var rpcUCVars []string
-	var workers []string
-	for _, f := range proj.Features {
-		if f.UseCase == nil {
-			continue
-		}
-		dirRel, _, _, ctorName, _ := useCasePkgInfo(proj, f)
-		alias := "uc_" + dirRel
-		ucVar := lowerFirst(f.Name) + "UC"
-
+	resolveUnitArgs := func(u ir.Feature) ([]string, error) {
 		var args []string
 		hasTx := false
 		hasCache := false
-		for _, d := range f.Decorators {
+		for _, d := range u.Decorators {
 			switch d.Name {
 			case "tx":
 				hasTx = true
@@ -1633,13 +1721,49 @@ func BuildApp(opts ...AppOption) *App {
 		if hasCache {
 			args = append(args, "cacheStore")
 		}
-		for _, dep := range f.Injects {
+		for _, dep := range u.Injects {
 			prov, ok := byPort[dep.Type]
 			if !ok {
-				return "", fmt.Errorf("%s:%d: unresolved inject[%s]() dependency — no plugin provides %s",
-					f.RelPath, dep.Line, dep.Type, dep.Type)
+				return nil, fmt.Errorf("%s:%d: unresolved inject[%s]() dependency — no plugin provides %s",
+					u.RelPath, dep.Line, dep.Type, dep.Type)
 			}
 			args = append(args, prov.VarName)
+		}
+		return args, nil
+	}
+
+	for _, ce := range compEntries {
+		args, err := resolveUnitArgs(ce.Comp)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(fmt.Sprintf("\tvar %s %s\n", ce.VarName, ce.Port))
+		b.WriteString(fmt.Sprintf("\tif cfg.%s != nil {\n", ce.Field))
+		b.WriteString(fmt.Sprintf("\t\t%s = cfg.%s\n", ce.VarName, ce.Field))
+		b.WriteString("\t} else {\n")
+		b.WriteString(fmt.Sprintf("\t\t%s = %s.%s(%s)\n", ce.VarName, ce.Alias, ce.Ctor, strings.Join(args, ", ")))
+		b.WriteString("\t}\n")
+		b.WriteString(fmt.Sprintf("\t_ = %s\n", ce.VarName))
+		byPort[ce.Port] = &diProviderEntry{
+			VarName:  ce.VarName,
+			PortType: ce.Port,
+		}
+	}
+
+	var routedUCVars []string
+	var rpcUCVars []string
+	var workers []string
+	for _, f := range proj.Features {
+		if f.UseCase == nil {
+			continue
+		}
+		dirRel, _, _, ctorName, _ := useCasePkgInfo(proj, f)
+		alias := "uc_" + dirRel
+		ucVar := lowerFirst(f.Name) + "UC"
+
+		args, err := resolveUnitArgs(f)
+		if err != nil {
+			return "", err
 		}
 
 		b.WriteString(fmt.Sprintf("\t%s := %s.%s(%s)\n", ucVar, alias, ctorName, strings.Join(args, ", ")))

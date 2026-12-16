@@ -3,7 +3,7 @@
 ## Compiler Pipeline (`welsipc`)
 
 ```text
-[.wsp files: domain/*.wsp, features/**/*.wsp]
+[.wsp files: domain/*.wsp, components/**/*.wsp, features/**/*.wsp]
         │
         ▼
 1. SFC Parser (pkg/sfc)
@@ -18,6 +18,9 @@
    Enforces Clean Architecture boundaries before emitting code:
    - <domain> cannot import net/http, database/sql, adapters/*, ports/*, usecase/*
    - <usecase> cannot import net/http, database/sql, adapters/*
+   - components/ cannot declare <route>/<rpc>/<cron>/<subscribe>, @from(...), or inject features/
+   - features/ cannot inject other features directly (use components/)
+   - component dependency graph must be a DAG (cycles rejected with exact path)
         │
         ▼
 4. Sugar Transpiler (pkg/sugar + pkg/compiler/typeenv.go)
@@ -53,12 +56,14 @@ All Go code is generated under `internal/gen/` (avoiding leading-dot package pat
 <project>/
 ├── welsip.json
 ├── domain/*.wsp
+├── components/**/*.wsp
 ├── features/**/*.wsp
 ├── docs/openapi.yaml
 └── internal/gen/
     ├── domain/         # Pure entities, DomainErrors, <domain> logic
-    ├── ports/          # Repository interfaces, UseCase interfaces, validated DTOs
+    ├── ports/          # Repository interfaces, UseCase & Component interfaces, validated DTOs
     ├── mocks/          # Auto-generated Mock<Port> implementations for <test> blocks
+    ├── components/     # Reusable Component implementations (topologically wired) + tests
     ├── usecase/        # UseCase implementations + generated usecase_test.go
     ├── adapters/       # Plugin-generated HTTP handlers (auth/rateLimit) and storage adapters
     ├── di/             # Static DI wiring + Cron/EventBus worker lifecycle (wire_gen.go)
@@ -69,7 +74,7 @@ All Go code is generated under `internal/gen/` (avoiding leading-dot package pat
 
 `welsip dev` runs an HTTP reverse proxy on the configured `addr` (e.g. `:8080`) and manages child server processes on ephemeral loopback ports:
 
-1. Debounced watcher monitors `domain/`, `features/`, and `welsip.json` (150ms).
+1. Debounced watcher monitors `domain/`, `components/`, `features/`, and `welsip.json` (150ms).
 2. On change, `DevProxy.SetReloading()` buffers incoming HTTP requests (up to 5s).
 3. `welsipc` incrementally writes changed `.go` files and builds `.welsip/bin/server`.
 4. New binary starts on a free port and is polled at `/_welsip/health`.

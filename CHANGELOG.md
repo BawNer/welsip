@@ -2,6 +2,12 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.8.0 — 2026-12-16
+- **Reusable Application Components (`components/**/*.wsp`)**: Added composable, transport-agnostic SFC components compiled to `ports.<Name>Component` interfaces (`ports/components.go`), auto-mocked (`mocks.Mock<Name>Component`), and wired in topological order in `di/wire_gen.go` with per-component `di.With<Name>Component(...)` test/runtime overrides.
+- **Strict Clean Architecture & DAG Verification**: `welsipc` forbids `<route>`/`<rpc>`/`<cron>`/`<subscribe>`, `@from(...)`, `<entity>`/`<errors>`/`<domain>`, and feature-injection inside `components/`, blocks direct `feature -> feature` injection, detects name collisions, and rejects circular component dependencies (`A -> B -> A`) at compile time.
+- **Automatic Contract Enforcement on `Execute`**: Components with `@normalize(...)` or validation rules automatically run `in.Normalize()` and `in.Validate()` at the start of `Execute(ctx, in)`.
+- **Full Tooling & Documentation**: Added `welsip new component`, `memstore`/`sqlstore` component support, `component-layout`/`unused-component` lint rules, DevTools & hot-reload watcher support, `welsip-ls` jump-to-definition & component boundary diagnostics, working example in `examples/orders/components/orders/quote_shipping.wsp`, and comprehensive applicability guide in [docs/COMPONENTS.md](docs/COMPONENTS.md).
+
 ## v1.7.1 — 2026-12-16
 - **`jsonFallbackWriter` `ResponseController` Delegation**: `(*jsonFallbackWriter).Hijack()` and `Flush()` now delegate via `http.NewResponseController(f.w)` instead of single-level type assertions, fixing WebSocket (`/ws`) upgrades and SSE flushing through outer `Unwrap()`-only middlewares (such as access loggers). Added `Unwrap()` to `accessLogRecorder` (`AccessLogMiddleware`) and generated metrics `statusRecorder`.
 - **Consistent Path Parameter Name in `MapPathParamError`**: `httpstd` now passes the actual `@from("path.<param>")` key (rather than the Go field's `JSONName`, e.g. `"user_id"` even when the field is `TargetUserID @from("path.user_id")`) to `cfg.PathParamError`.

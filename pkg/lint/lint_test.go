@@ -291,3 +291,57 @@ paths:
 		t.Fatalf("expected 0 drift issues against matching JSON spec, got %+v", issuesJSON)
 	}
 }
+
+func TestLintComponentsRules(t *testing.T) {
+	tmp := t.TempDir()
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"lintcomp"}`)
+
+	// Root-level unused component without <test> and >150 logic lines + unused inject
+	var longLines strings.Builder
+	longLines.WriteString("  unusedDep := inject[welsiprt.EventBus]()\n")
+	longLines.WriteString("  func Execute(ctx context.Context, in Input) (Output, error) {\n")
+	for i := 0; i < 155; i++ {
+		longLines.WriteString(fmt.Sprintf("    _ = %d\n", i))
+	}
+	longLines.WriteString("    return Output{}, nil\n  }\n")
+
+	writeFile(t, filepath.Join(tmp, "components/loose.wsp"), "<contract>\n  input {}\n  output {}\n</contract>\n<usecase>\n"+longLines.String()+"</usecase>\n")
+
+	issues, err := LintProject(tmp)
+	if err != nil {
+		t.Fatalf("LintProject failed: %v", err)
+	}
+
+	rules := map[string]bool{}
+	for _, iss := range issues {
+		rules[iss.Rule] = true
+	}
+	for _, want := range []string{"component-layout", "unused-component", "missing-test", "unused-inject", "fat-usecase"} {
+		if !rules[want] {
+			t.Fatalf("expected rule %q in component lint issues, got %+v", want, issues)
+		}
+	}
+
+	// Suppress unused-component via welsip.json and check properly nested + used component produces 0 issues.
+	tmp2 := t.TempDir()
+	writeFile(t, filepath.Join(tmp2, "welsip.json"), `{"module":"lintcomp2","lint":{"disable":["unused-component"]}}`)
+	writeFile(t, filepath.Join(tmp2, "components/orders/step.wsp"), `
+<contract>
+  input {}
+  output {}
+</contract>
+<usecase>
+  func Execute(ctx context.Context, in Input) (Output, error) { return Output{}, nil }
+</usecase>
+<test>
+  func TestStep(t *testing.T) {}
+</test>
+`)
+	issues2, err := LintProject(tmp2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues2) != 0 {
+		t.Fatalf("expected 0 issues when unused-component is disabled, got %+v", issues2)
+	}
+}

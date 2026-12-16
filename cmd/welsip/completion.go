@@ -29,7 +29,7 @@ _welsip() {
   local -a commands
   commands=(
     'init:Scaffold a new welsip project'
-    'new:Scaffold feature, domain, worker, or sql'
+    'new:Scaffold feature, component, domain, worker, or sql'
     'build:Compile .wsp SFC files into Clean Architecture Go'
     'test:Compile <test> blocks and run go test'
     'dev:Start incremental compiler, HMR proxy, and DevTools'
@@ -50,7 +50,7 @@ _welsip() {
 
   case "$words[2]" in
     new)
-      _values 'kind' 'feature' 'domain' 'worker' 'sql'
+      _values 'kind' 'feature' 'component' 'domain' 'worker' 'sql'
       ;;
     migrate)
       _values 'action' 'create' 'status'
@@ -76,7 +76,7 @@ const bashCompletion = `_welsip_completions() {
 
   case "${COMP_WORDS[1]}" in
     new)
-      COMPREPLY=( $(compgen -W "feature domain worker sql" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "feature component domain worker sql" -- "${cur}") )
       ;;
     migrate)
       COMPREPLY=( $(compgen -W "create status" -- "${cur}") )
@@ -92,7 +92,7 @@ complete -F _welsip_completions welsip
 
 const fishCompletion = `complete -c welsip -f
 complete -c welsip -n "__fish_use_subcommand" -a "init new build test dev fmt lint doctor graph migrate eject completion version"
-complete -c welsip -n "__fish_seen_subcommand_from new" -a "feature domain worker sql"
+complete -c welsip -n "__fish_seen_subcommand_from new" -a "feature component domain worker sql"
 complete -c welsip -n "__fish_seen_subcommand_from migrate" -a "create status"
 complete -c welsip -n "__fish_seen_subcommand_from completion" -a "zsh bash fish"
 `

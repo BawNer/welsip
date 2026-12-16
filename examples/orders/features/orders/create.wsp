@@ -19,21 +19,22 @@
 </contract>
 
 <usecase>
-  orders := inject[ports.OrdersRepo]()
-  bus    := inject[welsiprt.EventBus]()
+  orders   := inject[ports.OrdersRepo]()
+  bus      := inject[welsiprt.EventBus]()
+  shipping := inject[ports.OrdersQuoteShippingComponent]()
 
   @tx
   @trace("orders.create")
   async func Execute(in Input) (Output, error) {
     validItems := in.Items.filter(i => i.Qty > 0)
 
-    _, shipping := await.all(
+    _, quote := await.all(
       checkUserQuota(in.UserID),
-      computeShipping(len(validItems)),
+      shipping.Execute(ports.OrdersQuoteShippingInput{UserID: in.UserID, ItemCount: len(validItems)}),
     )?
 
     order := domain.NewOrder(in.UserID, validItems)?
-    order.Total += shipping
+    order.Total += quote.ShippingCost
     order.Status = in.Status ?? "pending"
 
     orders.Save(order)?
@@ -46,13 +47,6 @@
 
   func checkUserQuota(ctx context.Context, userID string) (bool, error) {
     return userID != "", nil
-  }
-
-  func computeShipping(ctx context.Context, itemCount int) (int64, error) {
-    if itemCount == 0 {
-      return 0, nil
-    }
-    return 100, nil
   }
 </usecase>
 
@@ -71,8 +65,13 @@
       gotTopic = "order.created"
       return nil
     })
+    shippingMock := &mocks.MockOrdersQuoteShippingComponent{
+      ExecuteFunc: func(ctx context.Context, in ports.OrdersQuoteShippingInput) (ports.OrdersQuoteShippingOutput, error) {
+        return ports.OrdersQuoteShippingOutput{ShippingCost: 100, Eligible: true}, nil
+      },
+    }
 
-    uc := New(welsiprt.NoopTxManager{}, repo, bus)
+    uc := New(welsiprt.NoopTxManager{}, repo, bus, shippingMock)
     out, err := uc.Execute(context.Background(), Input{
       UserID: "u-1",
       Items:  []domain.OrderItem{{SKU: "A1", Qty: 2, Price: 500}},
@@ -80,8 +79,8 @@
     if err != nil {
       t.Fatalf("Execute failed: %v", err)
     }
-    if out.Total != 1100 || saved == nil || repo.SaveCalls != 1 || gotTopic != "order.created" {
-      t.Fatalf("unexpected result: out=%+v saved=%v calls=%d topic=%q", out, saved, repo.SaveCalls, gotTopic)
+    if out.Total != 1100 || saved == nil || repo.SaveCalls != 1 || shippingMock.ExecuteCalls != 1 || gotTopic != "order.created" {
+      t.Fatalf("unexpected result: out=%+v saved=%v calls=%d shippingCalls=%d topic=%q", out, saved, repo.SaveCalls, shippingMock.ExecuteCalls, gotTopic)
     }
   }
 </test>

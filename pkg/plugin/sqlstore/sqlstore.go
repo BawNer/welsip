@@ -46,7 +46,7 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 
 	var specs []sqlStoreSpec
 	seen := map[string]bool{}
-	for _, feat := range ctx.Project.Features {
+	for _, feat := range append(append([]ir.Feature(nil), ctx.Project.Components...), ctx.Project.Features...) {
 		for _, blk := range feat.ExtraBlocks {
 			if blk.Type != "sql" {
 				continue

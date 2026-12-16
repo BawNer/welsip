@@ -80,6 +80,23 @@ func (idx *WorkspaceIndex) indexFile(uri, content string) {
 		}
 	}
 
+	if subRel, ok := componentSubRel(fileName); ok && subRel != "" {
+		compName := ir.ToPascalCase(subRel)
+		ucLine := 1
+		contractLine := 1
+		for _, blk := range doc.Blocks {
+			switch blk.Type {
+			case "usecase":
+				ucLine = blk.TagLine
+			case "contract":
+				contractLine = blk.TagLine
+			}
+		}
+		addDef(compName+"Component", ucLine, "ports.")
+		addDef(compName+"Input", contractLine, "ports.")
+		addDef(compName+"Output", contractLine, "ports.")
+	}
+
 	for _, blk := range doc.Blocks {
 		switch blk.Type {
 		case "entity":
@@ -222,6 +239,19 @@ func findSymbolRangeOnLine(line string, zeroLine int, sym string) Range {
 		Start: Position{Line: zeroLine, Character: 0},
 		End:   Position{Line: zeroLine, Character: len(line)},
 	}
+}
+
+func componentSubRel(fileName string) (string, bool) {
+	norm := filepath.ToSlash(fileName)
+	if idx := strings.Index(norm, "/components/"); idx >= 0 {
+		sub := norm[idx+len("/components/"):]
+		return strings.TrimSuffix(sub, ".wsp"), true
+	}
+	if strings.HasPrefix(norm, "components/") {
+		sub := strings.TrimPrefix(norm, "components/")
+		return strings.TrimSuffix(sub, ".wsp"), true
+	}
+	return "", false
 }
 
 func pathToURI(p string) string {
