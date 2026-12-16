@@ -8,19 +8,19 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/ir"
-	"github.com/BawNer/gwan/pkg/sfc"
+	"github.com/BawNer/welsip/pkg/ir"
+	"github.com/BawNer/welsip/pkg/sfc"
 )
 
 var domainFuncDefRe = regexp.MustCompile(`(?m)\bfunc\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 
-// WorkspaceIndex indexes definitions and references across all .gwan files in a project.
+// WorkspaceIndex indexes definitions and references across all .wsp files in a project.
 type WorkspaceIndex struct {
 	files map[string]string     // URI -> content
 	defs  map[string][]Location // canonical/qualified symbol -> declaration locations
 }
 
-// BuildWorkspaceIndex scans rootDir for .gwan files, overlaying any open in-memory documents.
+// BuildWorkspaceIndex scans rootDir for .wsp files, overlaying any open in-memory documents.
 func BuildWorkspaceIndex(rootDir string, openDocs map[string]string) *WorkspaceIndex {
 	idx := &WorkspaceIndex{
 		files: make(map[string]string),
@@ -32,7 +32,7 @@ func BuildWorkspaceIndex(rootDir string, openDocs map[string]string) *WorkspaceI
 			if err != nil || d.IsDir() {
 				return nil
 			}
-			if !strings.HasSuffix(d.Name(), ".gwan") {
+			if !strings.HasSuffix(d.Name(), ".wsp") {
 				return nil
 			}
 			if raw, rErr := os.ReadFile(p); rErr == nil {
@@ -122,7 +122,7 @@ func (idx *WorkspaceIndex) FindDefinition(symbol string) []Location {
 	return idx.defs[bare]
 }
 
-// FindReferences returns all whole-word occurrences of the symbol across all indexed .gwan files.
+// FindReferences returns all whole-word occurrences of the symbol across all indexed .wsp files.
 func (idx *WorkspaceIndex) FindReferences(symbol string) []Location {
 	bare := stripPkgPrefix(symbol)
 	if bare == "" {
@@ -154,7 +154,7 @@ func (idx *WorkspaceIndex) FindReferences(symbol string) []Location {
 	return out
 }
 
-// Rename computes a WorkspaceEdit renaming all occurrences of symbol to newName across .gwan files.
+// Rename computes a WorkspaceEdit renaming all occurrences of symbol to newName across .wsp files.
 func (idx *WorkspaceIndex) Rename(symbol, newName string) *WorkspaceEdit {
 	newBare := stripPkgPrefix(strings.TrimSpace(newName))
 	if newBare == "" {

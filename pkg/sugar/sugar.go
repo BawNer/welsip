@@ -3,7 +3,7 @@ package sugar
 import (
 	"fmt"
 
-	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/welsip/pkg/ir"
 )
 
 // Options toggles individual Go+ syntactic sugar passes for forward Go compatibility.
@@ -28,7 +28,7 @@ func DefaultOptions() Options {
 	}
 }
 
-// OptionsForEdition resolves default sugar options for a named gwan edition.
+// OptionsForEdition resolves default sugar options for a named welsip edition.
 func OptionsForEdition(edition string) (Options, error) {
 	switch edition {
 	case "", "2026":
@@ -36,7 +36,7 @@ func OptionsForEdition(edition string) (Options, error) {
 	case "pure-go":
 		return Options{}, nil
 	default:
-		return Options{}, fmt.Errorf("unknown gwan edition %q (supported: \"2026\", \"pure-go\")", edition)
+		return Options{}, fmt.Errorf("unknown welsip edition %q (supported: \"2026\", \"pure-go\")", edition)
 	}
 }
 
@@ -55,7 +55,7 @@ func Transform(src, fileLabel string, startLine int) (Result, error) {
 }
 
 // TransformWithEnv runs all Go+ sugar passes using optional TypeEnv for implicit ctx,
-// untyped .map(...) inference, and compile-time gwan.Map[Target](src) mapping.
+// untyped .map(...) inference, and compile-time welsip.Map[Target](src) mapping.
 func TransformWithEnv(src, fileLabel string, startLine int, env *TypeEnv) (Result, error) {
 	return TransformWithOptions(src, fileLabel, startLine, env, DefaultOptions())
 }

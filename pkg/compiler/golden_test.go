@@ -15,19 +15,19 @@ func TestGoldenCleanArchitectureAndEditionToggles(t *testing.T) {
 
 	// 1. Standard 2026 edition with HTTP + RPC + Metrics + Memstore
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module goldenapp\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
-	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module goldenapp\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v0.0.0\n\nreplace github.com/BawNer/welsip => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "goldenapp",
   "edition": "2026",
   "plugins": ["httpstd", "rpc", "memstore", "metrics", "openapi"]
 }`)
-	writeTestFile(t, filepath.Join(tmp, "domain/task.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "domain/task.wsp"), `
 <entity name="Task">
   ID    string
   Title string
 </entity>
 `)
-	writeTestFile(t, filepath.Join(tmp, "features/tasks/create.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/tasks/create.wsp"), `
 <route method="POST" path="/tasks" status="201" />
 <rpc service="TasksService" method="CreateTask" />
 <store port="TasksRepo" entity="domain.Task" key="ID" />
@@ -81,7 +81,7 @@ func TestGoldenCleanArchitectureAndEditionToggles(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(byPath["internal/gen/usecase/tasks_create/usecase.go"], "//line features/tasks/create.gwan:") {
+	if !strings.Contains(byPath["internal/gen/usecase/tasks_create/usecase.go"], "//line features/tasks/create.wsp:") {
 		t.Fatalf("expected //line directive in generated usecase")
 	}
 	if !strings.Contains(byPath["internal/gen/di/wire_gen.go"], "func BuildApp(opts ...AppOption) *App") ||
@@ -97,13 +97,13 @@ func TestGoldenCleanArchitectureAndEditionToggles(t *testing.T) {
 
 	// 2. Verify "pure-go" edition compiles valid standard Go without sugar rewrites
 	pureDir := t.TempDir()
-	writeTestFile(t, filepath.Join(pureDir, "go.mod"), "module pureapp\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
-	writeTestFile(t, filepath.Join(pureDir, "gwan.json"), `{
+	writeTestFile(t, filepath.Join(pureDir, "go.mod"), "module pureapp\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v0.0.0\n\nreplace github.com/BawNer/welsip => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(pureDir, "welsip.json"), `{
   "module": "pureapp",
   "edition": "pure-go",
   "plugins": ["httpstd"]
 }`)
-	writeTestFile(t, filepath.Join(pureDir, "features/ping/get.gwan"), `
+	writeTestFile(t, filepath.Join(pureDir, "features/ping/get.wsp"), `
 <route method="GET" path="/ping" />
 <contract>
   input {}

@@ -1,6 +1,12 @@
 # Changelog
 
-All notable changes to **gwan** follow Semantic Versioning starting at `v1.0.0`.
+All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
+
+## v1.3.0 — 2026-12-16
+- **Rebrand (`gwan` / `.gwan` → `welsip` / `.wsp`)**:
+  - Renamed module and GitHub repository from `github.com/BawNer/gwan` to `github.com/BawNer/welsip` to avoid name collisions with G-WAN / `.gn` / `.sip`.
+  - Renamed SFC file extension `.gwan` → `.wsp`, config file `gwan.json` → `welsip.json`, compiler label `gwanc` → `welsipc`, CLI `gwan` → `welsip`, LSP `gwan-ls` → `welsip-ls`, runtime `runtime/gwanrt` → `runtime/welsiprt`, formatter `pkg/fmtgwan` → `pkg/fmtwsp`, internal endpoints `/_gwan/*` → `/_welsip/*`, metric prefix `gwan_*` → `welsip_*`, env vars `GWAN_*` → `WELSIP_*`, and mapper `gwan.Map[T]` → `welsip.Map[T]`.
+  - Updated VS Code extension (`welsip-vscode`) for `.wsp` files and `welsip-ls`.
 
 ## v1.2.0 — 2026-12-16
 - **`json:"-"` Default for `@from(...)` Fields**: Input fields with `@from(...)` default to ``json:"-"`` unless explicitly annotated with `@json(...)`, preventing `encoding/json` tag collisions with body fields sharing the same name (while preserving logical field names for `Validate()` and OpenAPI). Updated `rpc` adapter with shadowed struct decoding for `@from(...)` inputs.

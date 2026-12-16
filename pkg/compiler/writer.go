@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/plugin"
+	"github.com/BawNer/welsip/pkg/plugin"
 )
 
 // WriteStats summarizes incremental disk writes.
@@ -103,7 +103,7 @@ func cleanEmptyDirs(root string) {
 	})
 	for i := len(dirs) - 1; i >= 0; i-- {
 		entries, err := os.ReadDir(dirs[i])
-		if err == nil && len(entries) == 0 && !strings.HasSuffix(dirs[i], ".gwan") {
+		if err == nil && len(entries) == 0 && !strings.HasSuffix(dirs[i], ".wsp") {
 			_ = os.Remove(dirs[i])
 		}
 	}

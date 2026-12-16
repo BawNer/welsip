@@ -5,12 +5,12 @@ import (
 	"strings"
 )
 
-// DesugarMapper rewrites `gwan.Map[TargetType](srcExpr)` into a direct zero-reflection
+// DesugarMapper rewrites `welsip.Map[TargetType](srcExpr)` into a direct zero-reflection
 // struct literal by matching fields at compile time using TypeEnv.
 func DesugarMapper(src string, env *TypeEnv) (string, error) {
 	if env == nil {
-		if idx := findKeywordOutsideStrings(src, "gwan.Map"); idx >= 0 {
-			return "", fmt.Errorf("gwan.Map requires type metadata (TypeEnv)")
+		if idx := findKeywordOutsideStrings(src, "welsip.Map"); idx >= 0 {
+			return "", fmt.Errorf("welsip.Map requires type metadata (TypeEnv)")
 		}
 		return src, nil
 	}
@@ -18,20 +18,20 @@ func DesugarMapper(src string, env *TypeEnv) (string, error) {
 	localVars := env.ScanLocalVars(src)
 
 	for {
-		idx := findKeywordOutsideStrings(src, "gwan.Map")
+		idx := findKeywordOutsideStrings(src, "welsip.Map")
 		if idx < 0 {
 			break
 		}
-		j := idx + len("gwan.Map")
+		j := idx + len("welsip.Map")
 		for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
 			j++
 		}
 		if j >= len(src) || src[j] != '[' {
-			return "", fmt.Errorf("expected '[' after gwan.Map, e.g. gwan.Map[Output](order)")
+			return "", fmt.Errorf("expected '[' after welsip.Map, e.g. welsip.Map[Output](order)")
 		}
 		closeBrack, ok := findMatchingDelim(src, j)
 		if !ok {
-			return "", fmt.Errorf("unclosed type parameter on gwan.Map[...]")
+			return "", fmt.Errorf("unclosed type parameter on welsip.Map[...]")
 		}
 		targetType := strings.TrimSpace(src[j+1 : closeBrack])
 
@@ -40,17 +40,17 @@ func DesugarMapper(src string, env *TypeEnv) (string, error) {
 			k++
 		}
 		if k >= len(src) || src[k] != '(' {
-			return "", fmt.Errorf("expected '(' after gwan.Map[%s]", targetType)
+			return "", fmt.Errorf("expected '(' after welsip.Map[%s]", targetType)
 		}
 		closeParen, ok := findMatchingDelim(src, k)
 		if !ok {
-			return "", fmt.Errorf("unclosed gwan.Map[%s](...)", targetType)
+			return "", fmt.Errorf("unclosed welsip.Map[%s](...)", targetType)
 		}
 
 		srcExpr := strings.TrimSpace(src[k+1 : closeParen])
 		srcType, ok := env.ResolveExprType(srcExpr, localVars)
 		if !ok {
-			return "", fmt.Errorf("gwan.Map[%s](%s): cannot resolve source type of %q", targetType, srcExpr, srcExpr)
+			return "", fmt.Errorf("welsip.Map[%s](%s): cannot resolve source type of %q", targetType, srcExpr, srcExpr)
 		}
 		srcBase := strings.TrimPrefix(srcType, "*")
 		srcShort := strings.TrimPrefix(srcBase, "domain.")
@@ -58,11 +58,11 @@ func DesugarMapper(src string, env *TypeEnv) (string, error) {
 		targetFields := env.lookupFields(targetType)
 		targetOrder := env.lookupFieldOrder(targetType)
 		if targetFields == nil {
-			return "", fmt.Errorf("gwan.Map[%s](%s): unknown target struct %q", targetType, srcExpr, targetType)
+			return "", fmt.Errorf("welsip.Map[%s](%s): unknown target struct %q", targetType, srcExpr, targetType)
 		}
 		srcFields := env.lookupFields(srcBase)
 		if srcFields == nil {
-			return "", fmt.Errorf("gwan.Map[%s](%s): unknown source struct %q", targetType, srcExpr, srcBase)
+			return "", fmt.Errorf("welsip.Map[%s](%s): unknown source struct %q", targetType, srcExpr, srcBase)
 		}
 
 		var pairs []string
@@ -71,7 +71,7 @@ func DesugarMapper(src string, env *TypeEnv) (string, error) {
 			var sField string
 			if st, exists := srcFields[tField]; exists {
 				if st != tType {
-					return "", fmt.Errorf("gwan.Map[%s](%s): field %s type mismatch (%s vs %s)",
+					return "", fmt.Errorf("welsip.Map[%s](%s): field %s type mismatch (%s vs %s)",
 						targetType, srcExpr, tField, tType, st)
 				}
 				sField = tField

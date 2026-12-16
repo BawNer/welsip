@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BawNer/gwan/pkg/ir"
-	"github.com/BawNer/gwan/pkg/plugin"
-	"github.com/BawNer/gwan/pkg/sfc"
+	"github.com/BawNer/welsip/pkg/ir"
+	"github.com/BawNer/welsip/pkg/plugin"
+	"github.com/BawNer/welsip/pkg/sfc"
 )
 
 func TestSQLStoreGeneratesValidGo(t *testing.T) {
@@ -24,7 +24,7 @@ func TestSQLStoreGeneratesValidGo(t *testing.T) {
   SELECT id, user_id, total, status, created_at FROM orders;
 </sql>
 `
-	doc, err := sfc.Parse("orders.gwan", src)
+	doc, err := sfc.Parse("orders.wsp", src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestSQLStoreGeneratesValidGo(t *testing.T) {
 		}},
 		Features: []ir.Feature{{
 			Name:        "OrdersCreate",
-			RelPath:     "features/orders/create.gwan",
+			RelPath:     "features/orders/create.wsp",
 			ExtraBlocks: doc.Blocks,
 		}},
 	}

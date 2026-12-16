@@ -1,0 +1,144 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "welsip",
+  "scopeName": "source.wsp",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#self-closing-tags" },
+    { "include": "#go-blocks" },
+    { "include": "#sql-blocks" },
+    { "include": "#dsl-blocks" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.html.wsp",
+          "begin": "<!--",
+          "end": "-->"
+        },
+        {
+          "name": "comment.line.double-slash.wsp",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "tag-attrs": {
+      "patterns": [
+        {
+          "name": "entity.other.attribute-name.wsp",
+          "match": "\\b[a-zA-Z_][a-zA-Z0-9_-]*(?=\\s*=)"
+        },
+        {
+          "name": "string.quoted.double.wsp",
+          "begin": "\"",
+          "end": "\""
+        }
+      ]
+    },
+    "self-closing-tags": {
+      "name": "meta.tag.wsp",
+      "begin": "<(route|store|cron|subscribe)\\b",
+      "beginCaptures": {
+        "1": { "name": "entity.name.tag.wsp" }
+      },
+      "end": "/>",
+      "patterns": [{ "include": "#tag-attrs" }]
+    },
+    "go-blocks": {
+      "begin": "(<)(domain|usecase|test)\\b([^>]*)>",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.wsp" },
+        "2": { "name": "entity.name.tag.wsp" },
+        "3": { "patterns": [{ "include": "#tag-attrs" }] }
+      },
+      "end": "(</)(\\2)(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.wsp" },
+        "2": { "name": "entity.name.tag.wsp" },
+        "3": { "name": "punctuation.definition.tag.end.wsp" }
+      },
+      "contentName": "meta.embedded.block.go",
+      "patterns": [
+        { "include": "#welsip-sugar" },
+        { "include": "source.go" }
+      ]
+    },
+    "sql-blocks": {
+      "begin": "(<)(sql)\\b([^>]*)>",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.wsp" },
+        "2": { "name": "entity.name.tag.wsp" },
+        "3": { "patterns": [{ "include": "#tag-attrs" }] }
+      },
+      "end": "(</)(sql)(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.wsp" },
+        "2": { "name": "entity.name.tag.wsp" },
+        "3": { "name": "punctuation.definition.tag.end.wsp" }
+      },
+      "contentName": "meta.embedded.block.sql",
+      "patterns": [
+        {
+          "name": "comment.line.double-dash.sql.wsp",
+          "match": "--\\s*name:.*$"
+        },
+        { "include": "source.sql" }
+      ]
+    },
+    "dsl-blocks": {
+      "begin": "(<)(entity|errors|contract)\\b([^>]*)>",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.wsp" },
+        "2": { "name": "entity.name.tag.wsp" },
+        "3": { "patterns": [{ "include": "#tag-attrs" }] }
+      },
+      "end": "(</)(\\2)(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.wsp" },
+        "2": { "name": "entity.name.tag.wsp" },
+        "3": { "name": "punctuation.definition.tag.end.wsp" }
+      },
+      "patterns": [
+        { "include": "#comments" },
+        {
+          "name": "keyword.other.contract.wsp",
+          "match": "\\b(input|output)\\b"
+        },
+        {
+          "name": "entity.other.attribute-name.decorator.wsp",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "string.quoted.double.wsp",
+          "begin": "\"",
+          "end": "\""
+        },
+        {
+          "name": "storage.type.wsp",
+          "match": "\\b(string|int|int64|int32|float64|bool|time\\.Time|domain\\.[A-Za-z0-9_]+)\\b"
+        }
+      ]
+    },
+    "welsip-sugar": {
+      "patterns": [
+        {
+          "name": "entity.other.attribute-name.decorator.wsp",
+          "match": "@(tx|cache|trace|retry)\\b"
+        },
+        {
+          "name": "keyword.control.async.wsp",
+          "match": "\\b(async|await(?:\\.all)?)\\b"
+        },
+        {
+          "name": "support.function.macro.wsp",
+          "match": "\\b(inject|welsip\\.Map)\\b"
+        },
+        {
+          "name": "keyword.operator.sugar.wsp",
+          "match": "(=>|\\?\\?|\\?)"
+        }
+      ]
+    }
+  }
+}

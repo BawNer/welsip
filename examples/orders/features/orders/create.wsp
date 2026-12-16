@@ -1,0 +1,87 @@
+<route method="POST" path="/api/v1/orders" status="201" rateLimit="120/m" />
+
+<rpc service="OrdersService" method="CreateOrder" />
+
+<store port="OrdersRepo" entity="domain.Order" key="ID" />
+
+<contract>
+  input {
+    UserID string             @validate("required")
+    Items  []domain.OrderItem @validate("min=1")
+    Status string
+  }
+
+  output {
+    OrderID string
+    Total   int64
+    Status  string
+  }
+</contract>
+
+<usecase>
+  orders := inject[ports.OrdersRepo]()
+  bus    := inject[welsiprt.EventBus]()
+
+  @tx
+  @trace("orders.create")
+  async func Execute(in Input) (Output, error) {
+    validItems := in.Items.filter(i => i.Qty > 0)
+
+    _, shipping := await.all(
+      checkUserQuota(in.UserID),
+      computeShipping(len(validItems)),
+    )?
+
+    order := domain.NewOrder(in.UserID, validItems)?
+    order.Total += shipping
+    order.Status = in.Status ?? "pending"
+
+    orders.Save(order)?
+
+    out := welsip.Map[Output](order)
+    bus.Publish("order.created", out)?
+
+    return out, nil
+  }
+
+  func checkUserQuota(ctx context.Context, userID string) (bool, error) {
+    return userID != "", nil
+  }
+
+  func computeShipping(ctx context.Context, itemCount int) (int64, error) {
+    if itemCount == 0 {
+      return 0, nil
+    }
+    return 100, nil
+  }
+</usecase>
+
+<test>
+  func TestCreateOrderPublishesEventAndSaves(t *testing.T) {
+    var saved *domain.Order
+    repo := &mocks.MockOrdersRepo{
+      SaveFunc: func(ctx context.Context, item *domain.Order) error {
+        saved = item
+        return nil
+      },
+    }
+    bus := welsiprt.NewMemoryEventBus()
+    var gotTopic string
+    bus.Subscribe("order.created", func(ctx context.Context, payload []byte) error {
+      gotTopic = "order.created"
+      return nil
+    })
+
+    uc := New(welsiprt.NoopTxManager{}, repo, bus)
+    out, err := uc.Execute(context.Background(), Input{
+      UserID: "u-1",
+      Items:  []domain.OrderItem{{SKU: "A1", Qty: 2, Price: 500}},
+    })
+    if err != nil {
+      t.Fatalf("Execute failed: %v", err)
+    }
+    if out.Total != 1100 || saved == nil || repo.SaveCalls != 1 || gotTopic != "order.created" {
+      t.Fatalf("unexpected result: out=%+v saved=%v calls=%d topic=%q", out, saved, repo.SaveCalls, gotTopic)
+    }
+  }
+</test>

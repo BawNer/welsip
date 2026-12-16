@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BawNer/gwan/pkg/compiler"
-	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/welsip/pkg/compiler"
+	"github.com/BawNer/welsip/pkg/ir"
 )
 
 //go:embed devtools_ui.html
@@ -93,7 +93,7 @@ type DevToolsState struct {
 	Events      []DevToolsEvent `json:"events,omitempty"`
 }
 
-// DevTools provides a built-in Nuxt-style developer dashboard at /_gwan/devtools.
+// DevTools provides a built-in Nuxt-style developer dashboard at /_welsip/devtools.
 type DevTools struct {
 	mu      sync.RWMutex
 	state   DevToolsState
@@ -281,15 +281,15 @@ func (d *DevTools) broadcast(payload []byte) {
 func (d *DevTools) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimSuffix(r.URL.Path, "/")
 	switch p {
-	case "/_gwan/devtools":
+	case "/_welsip/devtools":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(devtoolsHTML)
-	case "/_gwan/devtools/api/state":
+	case "/_welsip/devtools/api/state":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(d.snapshotJSON())
-	case "/_gwan/devtools/api/events":
+	case "/_welsip/devtools/api/events":
 		d.serveSSE(w, r)
 	default:
 		http.NotFound(w, r)

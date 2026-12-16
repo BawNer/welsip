@@ -1,7 +1,7 @@
-/.gwan/
+/.welsip/
 .DS_Store
 *.test
 *.out
-/gwan
+/welsip
 /orders-server
 examples/orders/server

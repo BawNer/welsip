@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/BawNer/gwan/pkg/compiler"
+	"github.com/BawNer/welsip/pkg/compiler"
 )
 
-// Options configures `gwan dev`.
+// Options configures `welsip dev`.
 type Options struct {
 	ProjectDir string
 	Addr       string
@@ -49,7 +49,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	go func() {
-		slog.Info("gwan dev proxy listening", "addr", listenAddr, "devtools", "http://localhost"+listenAddr+"/_gwan/devtools")
+		slog.Info("welsip dev proxy listening", "addr", listenAddr, "devtools", "http://localhost"+listenAddr+"/_welsip/devtools")
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("dev proxy error", "err", err)
 		}
@@ -69,14 +69,14 @@ func Run(ctx context.Context, opts Options) error {
 
 	reload := func(reason string) {
 		start := time.Now()
-		slog.Info("gwan dev rebuilding", "reason", reason)
+		slog.Info("welsip dev rebuilding", "reason", reason)
 		proxy.SetReloading()
 		dt.SetReloading(reason)
 
 		next, err := compileAndStart(ctx, opts.ProjectDir, cfg.OutDir)
 		elapsed := time.Since(start).Milliseconds()
 		if err != nil {
-			slog.Error("gwan dev reload failed", "err", err)
+			slog.Error("welsip dev reload failed", "err", err)
 			proxy.AbortReload(err)
 			dt.SetError(err, elapsed, reason)
 			return
@@ -89,7 +89,7 @@ func Run(ctx context.Context, opts Options) error {
 			stopChild(current)
 		}
 		current = next
-		slog.Info("gwan dev ready", "elapsed_ms", elapsed, "upstream", next.addr)
+		slog.Info("welsip dev ready", "elapsed_ms", elapsed, "upstream", next.addr)
 	}
 
 	// Initial build & start
@@ -109,7 +109,7 @@ func compileAndStart(ctx context.Context, projectDir, outDir string) (*childProc
 		return nil, err
 	}
 
-	binPath := filepath.Join(projectDir, ".gwan", "bin", "server")
+	binPath := filepath.Join(projectDir, ".welsip", "bin", "server")
 	if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func compileAndStart(ctx context.Context, projectDir, outDir string) (*childProc
 
 	cmd := exec.Command(binPath)
 	cmd.Dir = projectDir
-	cmd.Env = append(os.Environ(), "GWAN_ADDR="+addr)
+	cmd.Env = append(os.Environ(), "WELSIP_ADDR="+addr)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -148,7 +148,7 @@ func compileAndStart(ctx context.Context, projectDir, outDir string) (*childProc
 func waitForHealth(ctx context.Context, addr string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	client := &http.Client{Timeout: 200 * time.Millisecond}
-	healthURL := "http://" + addr + "/_gwan/health"
+	healthURL := "http://" + addr + "/_welsip/health"
 
 	for time.Now().Before(deadline) {
 		if ctx.Err() != nil {

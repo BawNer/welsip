@@ -1,8 +1,8 @@
 {
-  "name": "gwan-vscode",
-  "displayName": "gwan (.gwan SFC)",
-  "description": "Syntax highlighting, snippets, and LSP integration for gwan Single-File Components (.gwan)",
-  "version": "1.0.0",
+  "name": "welsip-vscode",
+  "displayName": "welsip (.wsp SFC)",
+  "description": "Syntax highlighting, snippets, and LSP integration for welsip Single-File Components (.wsp)",
+  "version": "1.3.0",
   "publisher": "BawNer",
   "license": "MIT",
   "engines": {
@@ -15,17 +15,17 @@
   "contributes": {
     "languages": [
       {
-        "id": "gwan",
-        "aliases": ["gwan", "Gwan SFC"],
-        "extensions": [".gwan"],
+        "id": "welsip",
+        "aliases": ["welsip", "Welsip SFC"],
+        "extensions": [".wsp"],
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
       {
-        "language": "gwan",
-        "scopeName": "source.gwan",
-        "path": "./syntaxes/gwan.tmLanguage.json",
+        "language": "welsip",
+        "scopeName": "source.wsp",
+        "path": "./syntaxes/welsip.tmLanguage.json",
         "embeddedLanguages": {
           "meta.embedded.block.go": "go",
           "meta.embedded.block.sql": "sql"
@@ -34,8 +34,8 @@
     ],
     "snippets": [
       {
-        "language": "gwan",
-        "path": "./snippets/gwan.json"
+        "language": "welsip",
+        "path": "./snippets/welsip.json"
       }
     ]
   }

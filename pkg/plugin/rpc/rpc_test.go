@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BawNer/gwan/pkg/ir"
-	"github.com/BawNer/gwan/pkg/plugin"
+	"github.com/BawNer/welsip/pkg/ir"
+	"github.com/BawNer/welsip/pkg/plugin"
 )
 
 func TestRPCPluginGeneratesProtoAndValidGo(t *testing.T) {
@@ -25,7 +25,7 @@ func TestRPCPluginGeneratesProtoAndValidGo(t *testing.T) {
 		}},
 		Features: []ir.Feature{{
 			Name:    "OrdersCreate",
-			RelPath: "features/orders/create.gwan",
+			RelPath: "features/orders/create.wsp",
 			RPC:     &ir.RPCDef{Service: "OrdersService", Method: "CreateOrder", Line: 2},
 			Contract: &ir.Contract{
 				Input:  []ir.Field{{Name: "UserID", Type: "string", JSONName: "user_id"}},

@@ -14,10 +14,10 @@ func TestV11ProductionFeaturesEndToEnd(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v11app\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v11app\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v0.0.0\n\nreplace github.com/BawNer/welsip => "+filepath.ToSlash(repoRoot)+"\n")
 
 	// External runtime port (no memstore/sqlstore), mimicking pgxpool + sqlc wiring
-	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "v11app",
   "edition": "2026",
   "plugins": ["httpstd", "openapi"],
@@ -39,8 +39,8 @@ type MessageRepo interface {
 	SaveMessage(ctx context.Context, guildID, nonce, body string) (id string, replayed bool, err error)
 }
 `)
-	// Update gwan.json to use store.MessageRepo with external: true!
-	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+	// Update welsip.json to use store.MessageRepo with external: true!
+	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "v11app",
   "edition": "2026",
   "plugins": ["httpstd", "openapi"],
@@ -53,7 +53,7 @@ type MessageRepo interface {
   ]
 }`)
 
-	writeTestFile(t, filepath.Join(tmp, "domain/message.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "domain/message.wsp"), `
 <errors>
   ErrMessageConflict = "conflict creating message" @http(409)
 </errors>
@@ -61,7 +61,7 @@ type MessageRepo interface {
 
 	// Feature 1+2+3+4+5: POST /guilds/{guild_id}/messages with auth="guild:admin", rateLimitBy="user_or_ip",
 	// dynamic status (201 vs 200), custom header, cookie, and @tx decorator
-	writeTestFile(t, filepath.Join(tmp, "features/messages/create.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/messages/create.wsp"), `
 <route method="POST" path="/guilds/{guild_id}/messages" status="201" auth="guild:admin" rateLimit="3/m" rateLimitBy="user_or_ip" />
 <contract>
   input {
@@ -92,10 +92,10 @@ type MessageRepo interface {
       return Output{}, err
     }
     if replayed {
-      gwanrt.SetStatus(ctx, 200)
-      gwanrt.SetHeader(ctx, "X-Idempotency-Replayed", "true")
+      welsiprt.SetStatus(ctx, 200)
+      welsiprt.SetHeader(ctx, "X-Idempotency-Replayed", "true")
     } else {
-      gwanrt.SetCookie(ctx, gwanrt.Cookie{Name: "last_msg", Value: id, HttpOnly: true})
+      welsiprt.SetCookie(ctx, welsiprt.Cookie{Name: "last_msg", Value: id, HttpOnly: true})
     }
     return Output{ID: id, Replayed: replayed}, nil
   }
@@ -103,11 +103,11 @@ type MessageRepo interface {
 `)
 
 	// Feature 2: multipart upload
-	writeTestFile(t, filepath.Join(tmp, "features/media/upload.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/media/upload.wsp"), `
 <route method="POST" path="/media/avatar" status="201" content="multipart" maxMemory="8MB" />
 <contract>
   input {
-    Avatar  *gwanrt.UploadedFile @from("file.avatar") @validate("required")
+    Avatar  *welsiprt.UploadedFile @from("file.avatar") @validate("required")
     Caption string               @from("form.caption")
   }
   output {
@@ -132,7 +132,7 @@ type MessageRepo interface {
 `)
 
 	// Feature 2+6: binary stream response
-	writeTestFile(t, filepath.Join(tmp, "features/guilds/export.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/guilds/export.wsp"), `
 <route method="GET" path="/guilds/{guild_id}/export" response="stream" />
 <contract>
   input {
@@ -144,7 +144,7 @@ type MessageRepo interface {
   import "strings"
 
   func Execute(ctx context.Context, in Input) (Output, error) {
-    gwanrt.SetStream(ctx, "text/csv", in.GuildID+".csv", strings.NewReader("id,name\n1,"+in.GuildID+"\n"))
+    welsiprt.SetStream(ctx, "text/csv", in.GuildID+".csv", strings.NewReader("id,name\n1,"+in.GuildID+"\n"))
     return Output{}, nil
   }
 </usecase>
@@ -166,7 +166,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BawNer/gwan/runtime/gwanrt"
+	"github.com/BawNer/welsip/runtime/welsiprt"
 	"v11app/internal/gen/di"
 )
 
@@ -233,25 +233,25 @@ func TestAllV11ProductionFeatures(t *testing.T) {
 	// 2. Full app with custom ErrorWriter, AuthErrorHandler (clears stale cookie on 401),
 	// resource Authorizer, RateLimitStore, TrustedProxies, CSRF, and runtime DI deps.
 	customErrWriter := func(w http.ResponseWriter, r *http.Request, err error) {
-		status := gwanrt.HTTPStatusOf(err)
+		status := welsiprt.HTTPStatusOf(err)
 		payload := map[string]any{
 			"ok":     false,
 			"error":  err.Error(),
 			"status": status,
 		}
-		var ve *gwanrt.ValidationError
+		var ve *welsiprt.ValidationError
 		if err != nil {
-			if target, ok := err.(*gwanrt.ValidationError); ok {
+			if target, ok := err.(*welsiprt.ValidationError); ok {
 				ve = target
 			}
 		}
 		if ve != nil && len(ve.Fields) > 0 {
 			payload["fields"] = ve.Fields
 		}
-		if de, ok := err.(*gwanrt.DomainError); ok && len(de.Fields) > 0 {
+		if de, ok := err.(*welsiprt.DomainError); ok && len(de.Fields) > 0 {
 			payload["fields"] = de.Fields
 		}
-		gwanrt.WriteJSON(w, status, payload)
+		welsiprt.WriteJSON(w, status, payload)
 	}
 
 	app := di.BuildApp(
@@ -259,10 +259,10 @@ func TestAllV11ProductionFeatures(t *testing.T) {
 		di.WithTxManager(tx),
 		di.WithRateLimitStore(rl),
 		di.WithTrustedProxies("127.0.0.1"),
-		di.WithAuthenticator(gwanrt.NewBearerAuthenticator("secret")),
-		di.WithAuthorizer(gwanrt.AuthorizerFunc(func(_ context.Context, c *gwanrt.Claims, rule string, r *http.Request) error {
+		di.WithAuthenticator(welsiprt.NewBearerAuthenticator("secret")),
+		di.WithAuthorizer(welsiprt.AuthorizerFunc(func(_ context.Context, c *welsiprt.Claims, rule string, r *http.Request) error {
 			if rule == "guild:admin" && r.PathValue("guild_id") == "forbidden-guild" {
-				return gwanrt.ErrForbidden
+				return welsiprt.ErrForbidden
 			}
 			return nil
 		})),
@@ -271,10 +271,10 @@ func TestAllV11ProductionFeatures(t *testing.T) {
 			http.SetCookie(w, &http.Cookie{Name: "session", MaxAge: -1, Path: "/"})
 			customErrWriter(w, r, err)
 		}),
-		di.WithCSRF(gwanrt.CSRFConfig{TrustedOrigins: []string{"https://web.elpilote.example"}}),
+		di.WithCSRF(welsiprt.CSRFConfig{TrustedOrigins: []string{"https://web.elpilote.example"}}),
 	)
 
-	tok := gwanrt.SignToken("secret", gwanrt.Claims{Subject: "usr-99", Roles: []string{"member"}})
+	tok := welsiprt.SignToken("secret", welsiprt.Claims{Subject: "usr-99", Roles: []string{"member"}})
 
 	// 2a. 401 clears session cookie + uses custom error writer
 	req401 := httptest.NewRequest(http.MethodPost, "/guilds/g-1/messages", strings.NewReader("{\"nonce\":\"n1\",\"body\":\"hi\"}"))
@@ -357,7 +357,7 @@ func TestAllV11ProductionFeatures(t *testing.T) {
 	// 2g2. Multi-field DomainError.WithFields (409) from separate IP
 	reqDup := httptest.NewRequest(http.MethodPost, "/guilds/g-1/messages", strings.NewReader(` + "`" + `{"nonce":"dup-conflict","body":"hello"}` + "`" + `))
 	reqDup.RemoteAddr = "203.0.113.77:5000"
-	reqDup.Header.Set("Authorization", "Bearer "+gwanrt.SignToken("secret", gwanrt.Claims{Subject: "usr-100"}))
+	reqDup.Header.Set("Authorization", "Bearer "+welsiprt.SignToken("secret", welsiprt.Claims{Subject: "usr-100"}))
 	wDup := httptest.NewRecorder()
 	app.Handler.ServeHTTP(wDup, reqDup)
 	if wDup.Code != 409 || !strings.Contains(wDup.Body.String(), "already used with different payload") {
@@ -400,7 +400,7 @@ func TestAllV11ProductionFeatures(t *testing.T) {
 	}
 
 	// 3b. Internal health endpoint disabled on embedded mount
-	reqInt := httptest.NewRequest(http.MethodGet, "/api/v2/_gwan/health", nil)
+	reqInt := httptest.NewRequest(http.MethodGet, "/api/v2/_welsip/health", nil)
 	wInt := httptest.NewRecorder()
 	parentMux.ServeHTTP(wInt, reqInt)
 	if wInt.Code != 404 {

@@ -7,15 +7,15 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/compiler"
-	"github.com/BawNer/gwan/pkg/ir"
-	"github.com/BawNer/gwan/pkg/sfc"
-	"github.com/BawNer/gwan/pkg/sugar"
+	"github.com/BawNer/welsip/pkg/compiler"
+	"github.com/BawNer/welsip/pkg/ir"
+	"github.com/BawNer/welsip/pkg/sfc"
+	"github.com/BawNer/welsip/pkg/sugar"
 )
 
 var fileLineMsgRe = regexp.MustCompile(`^[^:\s][^:]*:(\d+):\s*(.+)$`)
 
-// AnalyzeDocument parses a .gwan document, enforces Clean Architecture rules,
+// AnalyzeDocument parses a .wsp document, enforces Clean Architecture rules,
 // and checks DSL & Go+ sugar syntax, returning LSP diagnostics.
 func AnalyzeDocument(uri, content string) []Diagnostic {
 	fileName := uriToPath(uri)
@@ -114,7 +114,7 @@ func AnalyzeDocument(uri, content string) []Diagnostic {
 		diags = append(diags, Diagnostic{
 			Range:    lineRange(content, line),
 			Severity: 1,
-			Source:   "gwanc-arch",
+			Source:   "welsipc-arch",
 			Message:  archErr.Error(),
 		})
 	}
@@ -128,7 +128,7 @@ func AnalyzeDocument(uri, content string) []Diagnostic {
 	return diags
 }
 
-// Complete returns context-aware LSP completion items for a .gwan file.
+// Complete returns context-aware LSP completion items for a .wsp file.
 func Complete(content string, line, col int) []CompletionItem {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	curLine := ""
@@ -156,7 +156,7 @@ func Complete(content string, line, col int) []CompletionItem {
 		return []CompletionItem{
 			{Label: "inject", Kind: 15, Detail: "Compile-time DI macro", InsertText: `${1:repo} := inject[${2:ports.Repo}]()`, InsertTextFormat: 2},
 			{Label: "await.all", Kind: 15, Detail: "Parallel errgroup execution", InsertText: `${1:a}, ${2:b} := await.all(${3:call1()}, ${4:call2()})?`, InsertTextFormat: 2},
-			{Label: "gwan.Map", Kind: 15, Detail: "Compile-time struct mapper", InsertText: `gwan.Map[${1:Output}](${2:entity})`, InsertTextFormat: 2},
+			{Label: "welsip.Map", Kind: 15, Detail: "Compile-time struct mapper", InsertText: `welsip.Map[${1:Output}](${2:entity})`, InsertTextFormat: 2},
 			{Label: "async func Execute", Kind: 15, Detail: "Async usecase entrypoint", InsertText: "async func Execute(in Input) (Output, error) {\n\t$0\n\treturn Output{}, nil\n}", InsertTextFormat: 2},
 		}
 	default:
@@ -175,7 +175,7 @@ func Complete(content string, line, col int) []CompletionItem {
 	}
 }
 
-// HoverAt provides hover documentation for gwan SFC tags, decorators, and macros.
+// HoverAt provides hover documentation for welsip SFC tags, decorators, and macros.
 func HoverAt(content string, line, col int) *Hover {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	if line < 0 || line >= len(lines) {
@@ -183,13 +183,13 @@ func HoverAt(content string, line, col int) *Hover {
 	}
 	word := wordAt(lines[line], col)
 	docs := map[string]string{
-		"@tx":        "**@tx** — Wraps `Execute` in `gwanrt.TxManager.WithinTx`.",
-		"@cache":     "**@cache(ttl=\"30s\", key=\"in.ID\")** — Compile-time cache-aside wrapper using `gwanrt.CacheStore`.",
-		"@trace":     "**@trace(\"span\")** — Records execution span timing via `gwanrt.Trace`.",
+		"@tx":        "**@tx** — Wraps `Execute` in `welsiprt.TxManager.WithinTx`.",
+		"@cache":     "**@cache(ttl=\"30s\", key=\"in.ID\")** — Compile-time cache-aside wrapper using `welsiprt.CacheStore`.",
+		"@trace":     "**@trace(\"span\")** — Records execution span timing via `welsiprt.Trace`.",
 		"@retry":     "**@retry(3)** — Retries transient errors with exponential backoff.",
 		"inject":     "**inject[T]()** — Compile-time DI macro that wires port `T` into the UseCase struct and constructor.",
-		"await.all":  "**await.all(c1, c2)?** — Runs calls concurrently via `gwanrt.NewGroup(ctx)` and cancels on first error.",
-		"gwan.Map":   "**gwan.Map[Target](src)** — Compile-time zero-reflection struct mapper.",
+		"await.all":  "**await.all(c1, c2)?** — Runs calls concurrently via `welsiprt.NewGroup(ctx)` and cancels on first error.",
+		"welsip.Map":   "**welsip.Map[Target](src)** — Compile-time zero-reflection struct mapper.",
 		"<route>":    "**<route>** — Declares HTTP method, path, status, optional `auth`, and `rateLimit`.",
 		"<contract>": "**<contract>** — Declares validated `input` and `output` DTO structs.",
 		"<store>":    "**<store>** — Generates a `ports.*` interface and thread-safe `memstore` adapter.",
@@ -255,7 +255,7 @@ func diagFromError(fileName, content, msg string) Diagnostic {
 	return Diagnostic{
 		Range:    lineRange(content, line),
 		Severity: 1,
-		Source:   "gwanc",
+		Source:   "welsipc",
 		Message:  cleanMsg,
 	}
 }

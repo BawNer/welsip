@@ -1,13 +1,13 @@
-# gwan Architecture
+# welsip Architecture
 
-## Compiler Pipeline (`gwanc`)
+## Compiler Pipeline (`welsipc`)
 
 ```text
-[.gwan files: domain/*.gwan, features/**/*.gwan]
+[.wsp files: domain/*.wsp, features/**/*.wsp]
         │
         ▼
 1. SFC Parser (pkg/sfc)
-   Splits each .gwan file into tagged blocks with exact 1-based line numbers.
+   Splits each .wsp file into tagged blocks with exact 1-based line numbers.
         │
         ▼
 2. IR & DSL Parsers (pkg/ir)
@@ -25,8 +25,8 @@
    - inject[T]() -> UseCase struct fields + constructor injection
    - @tx / @cache / @trace / @retry -> compile-time wrappers around execute()
    - Implicit ctx auto-threading into context-aware calls (including inside await.all)
-   - async / await / await.all -> gwanrt.AsyncN / gwanrt.GroupN (errgroup-like)
-   - ?, =>, .filter/.reduce/.map, fused .filter().map(), gwan.Map[T](src), ?? -> zero-overhead Go loops & mappers
+   - async / await / await.all -> welsiprt.AsyncN / welsiprt.GroupN (errgroup-like)
+   - ?, =>, .filter/.reduce/.map, fused .filter().map(), welsip.Map[T](src), ?? -> zero-overhead Go loops & mappers
    - <test> + ports -> auto-generated Mock<Port> structs & usecase_test.go
         │
         ▼
@@ -34,7 +34,7 @@
    Built-in plugins consume IR & custom SFC blocks:
    - memstore: generates port interfaces + thread-safe in-memory repositories (<store>)
    - sqlstore: generates port interfaces + database/sql repositories & SQLTxManager (<sql>)
-   - httpstd: generates net/http (Go 1.22+ ServeMux) handlers, validation, error mapping, /_gwan/live, /_gwan/ready
+   - httpstd: generates net/http (Go 1.22+ ServeMux) handlers, validation, error mapping, /_welsip/live, /_welsip/ready
    - rpc: generates Protobuf v3 schema (api/proto/*.proto) and /rpc/ adapter sharing the same UseCases (<rpc>)
    - metrics: enables Prometheus /metrics exposition and per-route latency/status instrumentation
    - openapi: generates docs/openapi.yaml (OpenAPI 3.1.0)
@@ -51,9 +51,9 @@ All Go code is generated under `internal/gen/` (avoiding leading-dot package pat
 
 ```text
 <project>/
-├── gwan.json
-├── domain/*.gwan
-├── features/**/*.gwan
+├── welsip.json
+├── domain/*.wsp
+├── features/**/*.wsp
 ├── docs/openapi.yaml
 └── internal/gen/
     ├── domain/         # Pure entities, DomainErrors, <domain> logic
@@ -65,13 +65,13 @@ All Go code is generated under `internal/gen/` (avoiding leading-dot package pat
     └── cmd/server/     # Executable HTTP server & worker entrypoint
 ```
 
-## Zero-Downtime `gwan dev` Hot Reload
+## Zero-Downtime `welsip dev` Hot Reload
 
-`gwan dev` runs an HTTP reverse proxy on the configured `addr` (e.g. `:8080`) and manages child server processes on ephemeral loopback ports:
+`welsip dev` runs an HTTP reverse proxy on the configured `addr` (e.g. `:8080`) and manages child server processes on ephemeral loopback ports:
 
-1. Debounced watcher monitors `domain/`, `features/`, and `gwan.json` (150ms).
+1. Debounced watcher monitors `domain/`, `features/`, and `welsip.json` (150ms).
 2. On change, `DevProxy.SetReloading()` buffers incoming HTTP requests (up to 5s).
-3. `gwanc` incrementally writes changed `.go` files and builds `.gwan/bin/server`.
-4. New binary starts on a free port and is polled at `/_gwan/health`.
+3. `welsipc` incrementally writes changed `.go` files and builds `.welsip/bin/server`.
+4. New binary starts on a free port and is polled at `/_welsip/health`.
 5. `DevProxy.SwapTarget()` atomically switches routing and releases buffered requests to the new process, then sends `SIGTERM` to the old process.
-6. A built-in backend DevTools inspector is served at `/_gwan/devtools` (even during builds or compile errors), exposing the Clean Architecture graph, an HTTP API playground, and a live SSE build/error stream (`/_gwan/devtools/api/events`).
+6. A built-in backend DevTools inspector is served at `/_welsip/devtools` (even during builds or compile errors), exposing the Clean Architecture graph, an HTTP API playground, and a live SSE build/error stream (`/_welsip/devtools/api/events`).

@@ -16,8 +16,8 @@ func TestV12MigrationFeedbackEndToEnd(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v12app\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
-	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v12app\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v0.0.0\n\nreplace github.com/BawNer/welsip => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "v12app",
   "edition": "2026",
   "plugins": ["httpstd"],
@@ -36,7 +36,7 @@ type PatchSummary struct {
 `)
 
 	// Feature 1: @from("auth.sub") ActorUserID @json("-") default + body UserID + real field named "body"
-	writeTestFile(t, filepath.Join(tmp, "features/posts/create.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/posts/create.wsp"), `
 <route method="POST" path="/users/{user_id}/posts" status="201" auth="user" />
 <contract>
   input {
@@ -66,15 +66,15 @@ type PatchSummary struct {
 `)
 
 	// Feature 2: PATCH with empty body == {}, Nullable[string], @normalize("trim,lower"), and external <contract> import
-	writeTestFile(t, filepath.Join(tmp, "features/users/patch.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/users/patch.wsp"), `
 <route method="PATCH" path="/users/{id}" />
 <contract>
   import "v12app/pkg/dto"
 
   input {
     ID    string                  @from("path.id") @validate("required")
-    Email gwanrt.Nullable[string] @normalize("trim,lower")
-    Bio   gwanrt.Nullable[string] @normalize("trim")
+    Email welsiprt.Nullable[string] @normalize("trim,lower")
+    Bio   welsiprt.Nullable[string] @normalize("trim")
   }
   output {
     Summary   dto.PatchSummary
@@ -131,7 +131,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BawNer/gwan/runtime/gwanrt"
+	"github.com/BawNer/welsip/runtime/welsiprt"
 	"v12app/internal/gen/di"
 )
 
@@ -160,23 +160,23 @@ func TestV12RuntimeFixes(t *testing.T) {
 		di.WithoutDefaultMiddleware(),
 		di.WithoutInternalRoutes(),
 		di.WithBasePath("/api/v2"),
-		di.WithAuthenticator(gwanrt.NewBearerAuthenticator("secret")),
+		di.WithAuthenticator(welsiprt.NewBearerAuthenticator("secret")),
 		di.WithErrorWriter(func(w http.ResponseWriter, r *http.Request, err error) {
 			code := "ERR"
-			if errors.Is(err, gwanrt.ErrInvalidJSON) {
+			if errors.Is(err, welsiprt.ErrInvalidJSON) {
 				code = "TYPED_INVALID_JSON"
-			} else if errors.Is(err, gwanrt.ErrBodyTooLarge) {
+			} else if errors.Is(err, welsiprt.ErrBodyTooLarge) {
 				code = "TYPED_BODY_TOO_LARGE"
-			} else if de, ok := err.(*gwanrt.ValidationError); ok {
+			} else if de, ok := err.(*welsiprt.ValidationError); ok {
 				code = "FIELD_VALIDATION:" + de.Field
 			}
-			gwanrt.WriteJSON(w, gwanrt.HTTPStatusOf(err), map[string]string{"kind": code})
+			welsiprt.WriteJSON(w, welsiprt.HTTPStatusOf(err), map[string]string{"kind": code})
 		}),
 		di.WithMiddleware(mw1, mw2),
-		di.WithCSRF(gwanrt.CSRFConfig{TrustedOrigins: []string{"https://app.example"}}),
+		di.WithCSRF(welsiprt.CSRFConfig{TrustedOrigins: []string{"https://app.example"}}),
 	)
 
-	tok := gwanrt.SignToken("secret", gwanrt.Claims{Subject: "actor-1"})
+	tok := welsiprt.SignToken("secret", welsiprt.Claims{Subject: "actor-1"})
 
 	// 1. @from fields get json:"-" so body field "user_id" decodes cleanly without tag collision,
 	// and r.Pattern is preserved through WithBasePath + custom middlewares.

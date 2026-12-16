@@ -3,7 +3,7 @@ package ir
 import (
 	"testing"
 
-	"github.com/BawNer/gwan/pkg/sfc"
+	"github.com/BawNer/welsip/pkg/sfc"
 )
 
 func TestParseEntityErrorsContractRouteStore(t *testing.T) {
@@ -37,13 +37,13 @@ func TestParseEntityErrorsContractRouteStore(t *testing.T) {
   }
 </contract>
 `
-	doc, err := sfc.Parse("order.gwan", src)
+	doc, err := sfc.Parse("order.wsp", src)
 	if err != nil {
 		t.Fatalf("sfc.Parse failed: %v", err)
 	}
 
 	entBlk, _ := doc.FirstBlock("entity")
-	ent, err := ParseEntity("order.gwan", entBlk)
+	ent, err := ParseEntity("order.wsp", entBlk)
 	if err != nil {
 		t.Fatalf("ParseEntity failed: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestParseEntityErrorsContractRouteStore(t *testing.T) {
 	}
 
 	errBlk, _ := doc.FirstBlock("errors")
-	errs, err := ParseErrors("order.gwan", errBlk)
+	errs, err := ParseErrors("order.wsp", errBlk)
 	if err != nil {
 		t.Fatalf("ParseErrors failed: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestParseEntityErrorsContractRouteStore(t *testing.T) {
 	}
 
 	routeBlk, _ := doc.FirstBlock("route")
-	rt, err := ParseRoute("order.gwan", routeBlk)
+	rt, err := ParseRoute("order.wsp", routeBlk)
 	if err != nil {
 		t.Fatalf("ParseRoute failed: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestParseEntityErrorsContractRouteStore(t *testing.T) {
 	}
 
 	storeBlk, _ := doc.FirstBlock("store")
-	st, err := ParseStore("order.gwan", storeBlk)
+	st, err := ParseStore("order.wsp", storeBlk)
 	if err != nil {
 		t.Fatalf("ParseStore failed: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestParseEntityErrorsContractRouteStore(t *testing.T) {
 	}
 
 	cBlk, _ := doc.FirstBlock("contract")
-	c, err := ParseContract("order.gwan", cBlk)
+	c, err := ParseContract("order.wsp", cBlk)
 	if err != nil {
 		t.Fatalf("ParseContract failed: %v", err)
 	}
@@ -103,12 +103,12 @@ func TestParseRouteAuthRateLimitCronSubscribe(t *testing.T) {
 <cron every="5m" />
 <subscribe topic="order.created" />
 `
-	doc, err := sfc.Parse("job.gwan", src)
+	doc, err := sfc.Parse("job.wsp", src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rtBlk, _ := doc.FirstBlock("route")
-	rt, err := ParseRoute("job.gwan", rtBlk)
+	rt, err := ParseRoute("job.wsp", rtBlk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,13 +117,13 @@ func TestParseRouteAuthRateLimitCronSubscribe(t *testing.T) {
 	}
 
 	cronBlk, _ := doc.FirstBlock("cron")
-	cr, err := ParseCron("job.gwan", cronBlk)
+	cr, err := ParseCron("job.wsp", cronBlk)
 	if err != nil || cr.Every != "5m" {
 		t.Fatalf("unexpected cron: %+v err=%v", cr, err)
 	}
 
 	subBlk, _ := doc.FirstBlock("subscribe")
-	sub, err := ParseSubscribe("job.gwan", subBlk)
+	sub, err := ParseSubscribe("job.wsp", subBlk)
 	if err != nil || sub.Topic != "order.created" {
 		t.Fatalf("unexpected subscribe: %+v err=%v", sub, err)
 	}

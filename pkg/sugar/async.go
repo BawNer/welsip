@@ -12,8 +12,8 @@ var (
 
 // DesugarAsync transforms:
 //  1. `async func Name(params)` -> `func Name(ctx context.Context, params)` (when ctx not already first)
-//  2. `lhs := await.all(call1, call2)?` -> gwanrt.NewGroup(ctx) + GroupN + Wait + Slot.Val()
-//  3. `async fn(args...)` -> `gwanrt.AsyncN(ctx, fn, args...)`
+//  2. `lhs := await.all(call1, call2)?` -> welsiprt.NewGroup(ctx) + GroupN + Wait + Slot.Val()
+//  3. `async fn(args...)` -> `welsiprt.AsyncN(ctx, fn, args...)`
 //  4. `await expr` -> `expr.Await(ctx)`
 func DesugarAsync(src, fileLabel string, startLine int) (out string, usesRuntime bool, usesFmt bool, err error) {
 	// 1. async func Name(...)
@@ -160,7 +160,7 @@ func rewriteAwaitAll(src, fileLabel string, startLine int) (string, bool, bool, 
 		var slotVars []string
 		var block strings.Builder
 
-		block.WriteString(fmt.Sprintf("%s%s := gwanrt.NewGroup(ctx)\n", indent, gVar))
+		block.WriteString(fmt.Sprintf("%s%s := welsiprt.NewGroup(ctx)\n", indent, gVar))
 		for k, call := range calls {
 			sVar := fmt.Sprintf("_s%d_%d", counter, k)
 			slotVars = append(slotVars, sVar)
@@ -231,9 +231,9 @@ func buildGroupCall(gVar, call, fileLabel string, lineNum int) (string, error) {
 		}
 	}
 	if len(args) == 0 {
-		return fmt.Sprintf("gwanrt.Group0(%s, %s)", gVar, callee), nil
+		return fmt.Sprintf("welsiprt.Group0(%s, %s)", gVar, callee), nil
 	}
-	return fmt.Sprintf("gwanrt.Group%d(%s, %s, %s)", len(args), gVar, callee, strings.Join(args, ", ")), nil
+	return fmt.Sprintf("welsiprt.Group%d(%s, %s, %s)", len(args), gVar, callee, strings.Join(args, ", ")), nil
 }
 
 func rewriteAsyncCalls(src string) (string, bool, error) {
@@ -260,9 +260,9 @@ func rewriteAsyncCalls(src string) (string, bool, error) {
 				if ok && len(args) <= 4 {
 					usesRT = true
 					if len(args) == 0 {
-						b.WriteString(fmt.Sprintf("gwanrt.Async0(ctx, %s)", callee))
+						b.WriteString(fmt.Sprintf("welsiprt.Async0(ctx, %s)", callee))
 					} else {
-						b.WriteString(fmt.Sprintf("gwanrt.Async%d(ctx, %s, %s)", len(args), callee, strings.Join(args, ", ")))
+						b.WriteString(fmt.Sprintf("welsiprt.Async%d(ctx, %s, %s)", len(args), callee, strings.Join(args, ", ")))
 					}
 					i = callEnd
 					continue

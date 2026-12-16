@@ -7,16 +7,16 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/ir"
-	"github.com/BawNer/gwan/pkg/plugin"
-	"github.com/BawNer/gwan/pkg/plugin/httpstd"
-	"github.com/BawNer/gwan/pkg/plugin/memstore"
-	"github.com/BawNer/gwan/pkg/plugin/metrics"
-	"github.com/BawNer/gwan/pkg/plugin/openapi"
-	"github.com/BawNer/gwan/pkg/plugin/rpc"
-	"github.com/BawNer/gwan/pkg/plugin/sqlstore"
-	"github.com/BawNer/gwan/pkg/sfc"
-	"github.com/BawNer/gwan/pkg/sugar"
+	"github.com/BawNer/welsip/pkg/ir"
+	"github.com/BawNer/welsip/pkg/plugin"
+	"github.com/BawNer/welsip/pkg/plugin/httpstd"
+	"github.com/BawNer/welsip/pkg/plugin/memstore"
+	"github.com/BawNer/welsip/pkg/plugin/metrics"
+	"github.com/BawNer/welsip/pkg/plugin/openapi"
+	"github.com/BawNer/welsip/pkg/plugin/rpc"
+	"github.com/BawNer/welsip/pkg/plugin/sqlstore"
+	"github.com/BawNer/welsip/pkg/sfc"
+	"github.com/BawNer/welsip/pkg/sugar"
 )
 
 // CompileResult holds the IR, file write stats, and generated files for a compilation run.
@@ -26,7 +26,7 @@ type CompileResult struct {
 	Files   []plugin.GeneratedFile
 }
 
-// DefaultRegistry builds a plugin registry populated with all built-in gwan plugins.
+// DefaultRegistry builds a plugin registry populated with all built-in welsip plugins.
 func DefaultRegistry() *plugin.Registry {
 	reg := plugin.NewRegistry()
 	reg.Register(httpstd.New())
@@ -38,7 +38,7 @@ func DefaultRegistry() *plugin.Registry {
 	return reg
 }
 
-// LoadProject scans domain/*.gwan and features/**/*.gwan and builds the IR without emitting files.
+// LoadProject scans domain/*.wsp and features/**/*.wsp and builds the IR without emitting files.
 func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string][]string, map[string][]string, error) {
 	cfg, err := LoadConfig(projectDir)
 	if err != nil {
@@ -65,9 +65,9 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 	domainImports := map[string][]string{}
 	ucImports := map[string][]string{}
 
-	// 1. Parse domain/*.gwan
+	// 1. Parse domain/*.wsp
 	domainDir := filepath.Join(projectDir, "domain")
-	domainFiles, err := collectGwanFiles(domainDir)
+	domainFiles, err := collectWelsipFiles(domainDir)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -118,9 +118,9 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 		proj.Domain = append(proj.Domain, df)
 	}
 
-	// 2. Parse features/**/*.gwan
+	// 2. Parse features/**/*.wsp
 	featDir := filepath.Join(projectDir, "features")
-	featFiles, err := collectGwanFiles(featDir)
+	featFiles, err := collectWelsipFiles(featDir)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -134,7 +134,7 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 		}
 
 		subRel, _ := filepath.Rel(featDir, abs)
-		subRel = strings.TrimSuffix(filepath.ToSlash(subRel), ".gwan")
+		subRel = strings.TrimSuffix(filepath.ToSlash(subRel), ".wsp")
 		featName := ir.ToPascalCase(subRel)
 
 		feat := ir.Feature{
@@ -234,7 +234,7 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 	return proj, domainBlocks, domainImports, ucImports, nil
 }
 
-// Compile runs the full gwanc pipeline on projectDir and writes Clean Architecture Go code.
+// Compile runs the full welsipc pipeline on projectDir and writes Clean Architecture Go code.
 func Compile(projectDir string) (*CompileResult, error) {
 	proj, domainBlocks, domainImports, ucImports, err := LoadProject(projectDir)
 	if err != nil {
@@ -277,13 +277,13 @@ func Compile(projectDir string) (*CompileResult, error) {
 	for idx, cp := range proj.CustomProviders {
 		varName := fmt.Sprintf("customProv%d", idx)
 		switch cp.Port {
-		case "gwanrt.TxManager":
+		case "welsiprt.TxManager":
 			varName = "txManager"
-		case "gwanrt.CacheStore":
+		case "welsiprt.CacheStore":
 			varName = "cacheStore"
-		case "gwanrt.EventBus":
+		case "welsiprt.EventBus":
 			varName = "eventBus"
-		case "gwanrt.Authenticator":
+		case "welsiprt.Authenticator":
 			varName = "authenticator"
 		}
 		allProviders = append(allProviders, plugin.DIProvider{
@@ -322,7 +322,7 @@ func Compile(projectDir string) (*CompileResult, error) {
 	}, nil
 }
 
-func collectGwanFiles(dir string) ([]string, error) {
+func collectWelsipFiles(dir string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -331,7 +331,7 @@ func collectGwanFiles(dir string) ([]string, error) {
 			}
 			return err
 		}
-		if !d.IsDir() && strings.HasSuffix(d.Name(), ".gwan") {
+		if !d.IsDir() && strings.HasSuffix(d.Name(), ".wsp") {
 			files = append(files, p)
 		}
 		return nil

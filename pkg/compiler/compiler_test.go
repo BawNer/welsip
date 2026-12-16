@@ -14,14 +14,14 @@ func TestCompileAndGoBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module sampleapp\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
-	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module sampleapp\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v0.0.0\n\nreplace github.com/BawNer/welsip => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "sampleapp",
   "addr": ":18080",
   "plugins": ["httpstd", "memstore", "openapi"]
 }`)
 
-	writeTestFile(t, filepath.Join(tmp, "domain/item.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "domain/item.wsp"), `
 <entity name="Item">
   ID   string
   Name string
@@ -39,7 +39,7 @@ func TestCompileAndGoBuild(t *testing.T) {
 </domain>
 `)
 
-	writeTestFile(t, filepath.Join(tmp, "features/items/create.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/items/create.wsp"), `
 <route method="POST" path="/items" status="201" />
 
 <store port="ItemsRepo" entity="domain.Item" key="ID" />
@@ -99,14 +99,14 @@ func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v3app\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
-	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v3app\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v0.0.0\n\nreplace github.com/BawNer/welsip => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "v3app",
   "addr": ":18081",
   "plugins": ["httpstd", "memstore", "openapi"]
 }`)
 
-	writeTestFile(t, filepath.Join(tmp, "domain/note.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "domain/note.wsp"), `
 <entity name="Note">
   ID     string
   UserID string
@@ -114,7 +114,7 @@ func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
 </entity>
 `)
 
-	writeTestFile(t, filepath.Join(tmp, "features/notes/get.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/notes/get.wsp"), `
 <route method="GET" path="/notes/{id}" auth="user" rateLimit="30/m" />
 
 <store port="NotesRepo" entity="domain.Note" key="ID" />
@@ -150,7 +150,7 @@ func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
         return &domain.Note{ID: id, Text: "hello"}, nil
       },
     }
-    uc := New(gwanrt.NewMemoryCache(), repo)
+    uc := New(welsiprt.NewMemoryCache(), repo)
     out1, err := uc.Execute(context.Background(), Input{ID: "n1", UserID: "u1"})
     if err != nil || out1.Text != "hello" {
       t.Fatalf("unexpected out1=%+v err=%v", out1, err)
@@ -166,7 +166,7 @@ func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
 </test>
 `)
 
-	writeTestFile(t, filepath.Join(tmp, "features/notes/cleanup.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/notes/cleanup.wsp"), `
 <cron every="1m" />
 <contract>
   input {}
@@ -179,7 +179,7 @@ func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
 </usecase>
 `)
 
-	writeTestFile(t, filepath.Join(tmp, "features/notes/audit.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/notes/audit.wsp"), `
 <subscribe topic="note.created" />
 <contract>
   input {
@@ -218,7 +218,7 @@ func TestCustomProviderEscapeHatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module escapeapp\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module escapeapp\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v0.0.0\n\nreplace github.com/BawNer/welsip => "+filepath.ToSlash(repoRoot)+"\n")
 	writeTestFile(t, filepath.Join(tmp, "pkg/custom/greeter.go"), `package custom
 
 type Greeter interface {
@@ -230,7 +230,7 @@ type StaticGreeter struct{}
 func NewGreeter() Greeter { return StaticGreeter{} }
 func (StaticGreeter) Greet(name string) string { return "hi " + name }
 `)
-	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
+	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{
   "module": "escapeapp",
   "plugins": ["httpstd"],
   "providers": [
@@ -241,7 +241,7 @@ func (StaticGreeter) Greet(name string) string { return "hi " + name }
     }
   ]
 }`)
-	writeTestFile(t, filepath.Join(tmp, "features/hello/get.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "features/hello/get.wsp"), `
 <route method="GET" path="/hello" />
 <contract>
   input {}
@@ -252,7 +252,7 @@ func (StaticGreeter) Greet(name string) string { return "hi " + name }
 <usecase>
   greeter := inject[custom.Greeter]()
   async func Execute(in Input) (Output, error) {
-    return Output{Msg: greeter.Greet("gwan")}, nil
+    return Output{Msg: greeter.Greet("welsip")}, nil
   }
 </usecase>
 `)
@@ -270,8 +270,8 @@ func (StaticGreeter) Greet(name string) string { return "hi " + name }
 
 func TestArchCheckRejectsHTTPInDomain(t *testing.T) {
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"badapp"}`)
-	writeTestFile(t, filepath.Join(tmp, "domain/bad.gwan"), `
+	writeTestFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"badapp"}`)
+	writeTestFile(t, filepath.Join(tmp, "domain/bad.wsp"), `
 <domain>
   import "net/http"
   func Bad(w http.ResponseWriter) {}

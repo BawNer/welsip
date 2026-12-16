@@ -11,12 +11,12 @@ import (
 )
 
 func TestWorkspaceDefinitionReferencesAndRename(t *testing.T) {
-	t.Setenv("GWAN_LS_DISABLE_GOPLS", "1")
+	t.Setenv("WELSIP_LS_DISABLE_GOPLS", "1")
 	root := t.TempDir()
 
-	domainPath := filepath.Join(root, "domain", "order.gwan")
-	createPath := filepath.Join(root, "features", "orders", "create.gwan")
-	getPath := filepath.Join(root, "features", "orders", "get.gwan")
+	domainPath := filepath.Join(root, "domain", "order.wsp")
+	createPath := filepath.Join(root, "features", "orders", "create.wsp")
+	getPath := filepath.Join(root, "features", "orders", "get.wsp")
 
 	writeWSFile(t, domainPath, `<entity name="Order">
   ID string
@@ -87,7 +87,7 @@ func TestWorkspaceDefinitionReferencesAndRename(t *testing.T) {
 	})
 	_ = recv() // diagnostics
 
-	// 1. Go-to-definition from `domain.Order` in create.gwan -> domain/order.gwan
+	// 1. Go-to-definition from `domain.Order` in create.wsp -> domain/order.wsp
 	colOrder := strings.Index(strings.Split(createContent, "\n")[0], "domain.Order") + len("domain.")
 	send(map[string]any{
 		"jsonrpc": "2.0",
@@ -100,11 +100,11 @@ func TestWorkspaceDefinitionReferencesAndRename(t *testing.T) {
 	})
 	defResp := recv()
 	locs := defResp["result"].([]any)
-	if len(locs) == 0 || !strings.HasSuffix(locs[0].(map[string]any)["uri"].(string), "domain/order.gwan") {
-		t.Fatalf("expected definition in domain/order.gwan, got %v", defResp)
+	if len(locs) == 0 || !strings.HasSuffix(locs[0].(map[string]any)["uri"].(string), "domain/order.wsp") {
+		t.Fatalf("expected definition in domain/order.wsp, got %v", defResp)
 	}
 
-	// 2. Find references for `OrdersRepo` (line 3 in create.gwan) across create.gwan & get.gwan
+	// 2. Find references for `OrdersRepo` (line 3 in create.wsp) across create.wsp & get.wsp
 	colRepo := strings.Index(strings.Split(createContent, "\n")[3], "OrdersRepo")
 	send(map[string]any{
 		"jsonrpc": "2.0",
@@ -118,7 +118,7 @@ func TestWorkspaceDefinitionReferencesAndRename(t *testing.T) {
 	refResp := recv()
 	refs := refResp["result"].([]any)
 	if len(refs) < 3 {
-		t.Fatalf("expected at least 3 references across create.gwan & get.gwan, got %d (%v)", len(refs), refs)
+		t.Fatalf("expected at least 3 references across create.wsp & get.wsp, got %d (%v)", len(refs), refs)
 	}
 
 	// 3. Rename `OrdersRepo` -> `OrdersStore`
@@ -135,7 +135,7 @@ func TestWorkspaceDefinitionReferencesAndRename(t *testing.T) {
 	renResp := recv()
 	changes := renResp["result"].(map[string]any)["changes"].(map[string]any)
 	if len(changes) != 2 {
-		t.Fatalf("expected edits in 2 files (create.gwan & get.gwan), got %v", changes)
+		t.Fatalf("expected edits in 2 files (create.wsp & get.wsp), got %v", changes)
 	}
 
 	send(map[string]any{"jsonrpc": "2.0", "id": 5, "method": "shutdown"})

@@ -7,7 +7,7 @@ import (
 	"unicode"
 )
 
-// ParseFile reads path and parses it as a .gwan SFC document.
+// ParseFile reads path and parses it as a .wsp SFC document.
 func ParseFile(path string) (*Document, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

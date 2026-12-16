@@ -1,6 +1,6 @@
-# Incremental Embedding & Production Adapter Guide (`gwan` v1.1)
+# Incremental Embedding & Production Adapter Guide (`welsip` v1.1)
 
-You do not have to rewrite an existing Go backend to adopt `gwan`. Generated features compile down to a standard `http.Handler` built via `di.BuildApp(...)`, so you can mount new `.gwan` verticals onto an existing router (Gin, chi, `net/http`) and pass existing infrastructure (`*pgxpool.Pool`, `sqlc`, `*redis.Client`) cleanly via typed DI options.
+You do not have to rewrite an existing Go backend to adopt `welsip`. Generated features compile down to a standard `http.Handler` built via `di.BuildApp(...)`, so you can mount new `.wsp` verticals onto an existing router (Gin, chi, `net/http`) and pass existing infrastructure (`*pgxpool.Pool`, `sqlc`, `*redis.Client`) cleanly via typed DI options.
 
 ---
 
@@ -8,7 +8,7 @@ You do not have to rewrite an existing Go backend to adopt `gwan`. Generated fea
 
 When an outer router already owns request IDs, panic recovery, access logging, `/health`, and its own `openapi.yaml`:
 
-1. Disable `openapi` (and `memstore`/`sqlstore` if using external DB adapters), and optionally disable Go-tested rules like `missing-test` in `gwan.json`:
+1. Disable `openapi` (and `memstore`/`sqlstore` if using external DB adapters), and optionally disable Go-tested rules like `missing-test` in `welsip.json`:
    ```json
    {
      "module": "github.com/org/app",
@@ -23,7 +23,7 @@ When an outer router already owns request IDs, panic recovery, access logging, `
    ```
 2. Build an embeddable `app` with `WithoutDefaultMiddleware`, `WithoutInternalRoutes`, `WithBasePath`, and variadic `WithMiddleware` (outer middlewares wrap `WithCSRF` so `403 CSRF` always hits your request ID, access logs, and metrics):
    ```go
-   gwanApp := di.BuildApp(
+   welsipApp := di.BuildApp(
        di.WithoutDefaultMiddleware(),
        di.WithoutInternalRoutes(),
        di.WithBasePath("/api/v2"),
@@ -35,26 +35,26 @@ When an outer router already owns request IDs, panic recovery, access logging, `
        di.WithErrorWriter(appErrorWriter),
        di.WithAuthErrorHandler(clearCookieOn401Writer),
        di.WithAuthorizer(guildAuthorizer),
-       di.WithCSRF(gwanrt.CSRFConfig{
+       di.WithCSRF(welsiprt.CSRFConfig{
            TrustedOrigins: []string{"https://app.example.com"},
        }),
    )
 
    // Gin:
-   router.Any("/api/v2/*any", gin.WrapH(gwanApp.Handler))
+   router.Any("/api/v2/*any", gin.WrapH(welsipApp.Handler))
 
    // chi:
-   r.Mount("/api/v2", gwanApp.Handler)
+   r.Mount("/api/v2", welsipApp.Handler)
 
    // stdlib net/http:
-   mux.Handle("/api/v2/", gwanApp.Handler)
+   mux.Handle("/api/v2/", welsipApp.Handler)
    ```
 
 ---
 
 ## 2. Wiring `pgx/v5/pgxpool` + `sqlc` (External DI)
 
-Declare `"external": true` on custom/port providers in `gwan.json`. `gwanc` generates typed `di.With<Port>(impl)` options and never requires global singletons (and fails loudly at startup if a required external dependency was omitted).
+Declare `"external": true` on custom/port providers in `welsip.json`. `welsipc` generates typed `di.With<Port>(impl)` options and never requires global singletons (and fails loudly at startup if a required external dependency was omitted).
 
 ```go
 // Construct runtime dependencies normally in main.go:
@@ -76,9 +76,9 @@ app := di.BuildApp(
 
 ## 3. Custom `ErrorWriter` & Multi-Field Errors
 
-- Override the error JSON shape (`gwanrt.ErrorWriter`) via `di.WithErrorWriter(...)` and `di.WithAuthErrorHandler(...)`:
-- Body decode failures return distinct typed sentinel errors (`gwanrt.ErrInvalidJSON`, `gwanrt.ErrBodyTooLarge` for `413` / `MaxBytesError`, `gwanrt.ErrInvalidMultipart`) checkable with `errors.Is`, avoiding any ambiguity with a body field named `body`.
-- Compiled `Input.Validate()` aggregates **all** failing fields into `*gwanrt.ValidationError` (`Fields map[string]string`), while `DomainError.Is` preserves sentinel matching on `WithField`/`WithFields`/`WithMessage` clones.
+- Override the error JSON shape (`welsiprt.ErrorWriter`) via `di.WithErrorWriter(...)` and `di.WithAuthErrorHandler(...)`:
+- Body decode failures return distinct typed sentinel errors (`welsiprt.ErrInvalidJSON`, `welsiprt.ErrBodyTooLarge` for `413` / `MaxBytesError`, `welsiprt.ErrInvalidMultipart`) checkable with `errors.Is`, avoiding any ambiguity with a body field named `body`.
+- Compiled `Input.Validate()` aggregates **all** failing fields into `*welsiprt.ValidationError` (`Fields map[string]string`), while `DomainError.Is` preserves sentinel matching on `WithField`/`WithFields`/`WithMessage` clones.
 - Usecases can attach multi-field details immutably on domain errors:
   ```go
   return Output{}, domain.ErrConflict.WithFields(map[string]string{
@@ -98,7 +98,7 @@ app := di.BuildApp(
 
 ## 4. Redis `RateLimitStore`, Keying, & `TrustedProxies`
 
-Implement `gwanrt.RateLimitStore` backed by Redis/Valkey:
+Implement `welsiprt.RateLimitStore` backed by Redis/Valkey:
 ```go
 type RateLimitStore interface {
     Allow(ctx context.Context, key string, limit int, window time.Duration) (allowed bool, remaining int, resetAt time.Time, err error)
@@ -113,18 +113,18 @@ Pass it with `di.WithRateLimitStore(store)` and configure `di.WithTrustedProxies
 Inside `<usecase>`, override HTTP response metadata cleanly through `ctx` without importing `net/http`:
 ```go
 if replayed {
-    gwanrt.SetStatus(ctx, 200)
-    gwanrt.SetHeader(ctx, "X-Idempotency-Replayed", "true")
+    welsiprt.SetStatus(ctx, 200)
+    welsiprt.SetHeader(ctx, "X-Idempotency-Replayed", "true")
 } else {
-    gwanrt.SetCookie(ctx, gwanrt.Cookie{Name: "sid", Value: sid, HttpOnly: true, SameSite: gwanrt.SameSiteLax})
+    welsiprt.SetCookie(ctx, welsiprt.Cookie{Name: "sid", Value: sid, HttpOnly: true, SameSite: welsiprt.SameSiteLax})
 }
 ```
-- **Multipart uploads**: `<route method="POST" path="/uploads" content="multipart" maxMemory="32MB" />` with `*gwanrt.UploadedFile @from("file.avatar")` and `@from("form.caption")`.
-- **Binary/file downloads**: `<route method="GET" path="/export" response="stream" />` calling `gwanrt.SetStream(ctx, "text/csv", "export.csv", reader)`.
+- **Multipart uploads**: `<route method="POST" path="/uploads" content="multipart" maxMemory="32MB" />` with `*welsiprt.UploadedFile @from("file.avatar")` and `@from("form.caption")`.
+- **Binary/file downloads**: `<route method="GET" path="/export" response="stream" />` calling `welsiprt.SetStream(ctx, "text/csv", "export.csv", reader)`.
 
 ---
 
 ## 6. Resource-Scoped Authorization & CSRF
 
-- **Resource-scoped `Authorizer`**: implement `gwanrt.Authorizer` (`Authorize(ctx, claims, rule, r) error`) and pass `di.WithAuthorizer(...)` so `<route auth="guild:admin" />` can check `r.PathValue("guild_id")` against membership/role tables.
-- **CSRF middleware**: enable `di.WithCSRF(gwanrt.CSRFConfig{TrustedOrigins: []string{...}, BypassPatterns: []string{"POST /webhooks/*"}})` to protect cookie-authenticated endpoints using Fetch Metadata / Origin checks (`http.CrossOriginProtection` on Go 1.25+, stdlib equivalent on Go 1.24).
+- **Resource-scoped `Authorizer`**: implement `welsiprt.Authorizer` (`Authorize(ctx, claims, rule, r) error`) and pass `di.WithAuthorizer(...)` so `<route auth="guild:admin" />` can check `r.PathValue("guild_id")` against membership/role tables.
+- **CSRF middleware**: enable `di.WithCSRF(welsiprt.CSRFConfig{TrustedOrigins: []string{...}, BypassPatterns: []string{"POST /webhooks/*"}})` to protect cookie-authenticated endpoints using Fetch Metadata / Origin checks (`http.CrossOriginProtection` on Go 1.25+, stdlib equivalent on Go 1.24).

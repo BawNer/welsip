@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>gwan DevTools</title>
+<title>welsip DevTools</title>
 <style>
   :root {
     --bg: #0b0f17;
@@ -248,7 +248,7 @@
 <header>
   <div class="brand">
     <span class="logo">G</span>
-    <span>gwan DevTools</span>
+    <span>welsip DevTools</span>
     <span id="module-name" style="color:var(--muted);font-weight:400;font-size:13px;"></span>
   </div>
   <div class="meta">
@@ -510,12 +510,12 @@
     ).join('') || '<div class="card-sub">Waiting for events...</div>';
   }
 
-  fetch('/_gwan/devtools/api/state')
+  fetch('/_welsip/devtools/api/state')
     .then(r => r.json())
     .then(renderState)
     .catch(() => {});
 
-  const es = new EventSource('/_gwan/devtools/api/events');
+  const es = new EventSource('/_welsip/devtools/api/events');
   es.onmessage = ev => {
     try { renderState(JSON.parse(ev.data)); } catch (_) {}
   };

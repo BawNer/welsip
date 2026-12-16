@@ -9,7 +9,7 @@ import (
 
 func assertValidGoFuncBody(t *testing.T, code string) {
 	t.Helper()
-	wrapped := "package testpkg\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"github.com/BawNer/gwan/runtime/gwanrt\"\n)\n\nvar _ = context.Background\nvar _ = fmt.Errorf\nvar _ = gwanrt.Coalesce[int]\n\n" + code
+	wrapped := "package testpkg\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"github.com/BawNer/welsip/runtime/welsiprt\"\n)\n\nvar _ = context.Background\nvar _ = fmt.Errorf\nvar _ = welsiprt.Coalesce[int]\n\n" + code
 	fset := token.NewFileSet()
 	if _, err := parser.ParseFile(fset, "out.go", wrapped, parser.AllErrors); err != nil {
 		t.Fatalf("desugared Go failed to parse:\n%s\nerr: %v", code, err)
@@ -28,7 +28,7 @@ func TestTransformInjectAndDecorators(t *testing.T) {
     return Output{}, nil
   }
 `
-	res, err := Transform(src, "create.gwan", 10)
+	res, err := Transform(src, "create.wsp", 10)
 	if err != nil {
 		t.Fatalf("Transform failed: %v", err)
 	}
@@ -56,17 +56,17 @@ func TestTransformAsyncAwaitAndAll(t *testing.T) {
     return a + b, nil
   }
 `
-	res, err := Transform(src, "get.gwan", 1)
+	res, err := Transform(src, "get.wsp", 1)
 	if err != nil {
 		t.Fatalf("Transform failed: %v", err)
 	}
 	if !res.UsesRuntime || !res.UsesFmt {
 		t.Fatalf("expected UsesRuntime and UsesFmt to be true")
 	}
-	if !strings.Contains(res.Code, "gwanrt.Async2(ctx, loadName, ctx, id)") {
+	if !strings.Contains(res.Code, "welsiprt.Async2(ctx, loadName, ctx, id)") {
 		t.Fatalf("expected Async2 rewrite, got:\n%s", res.Code)
 	}
-	if !strings.Contains(res.Code, "gwanrt.NewGroup(ctx)") || !strings.Contains(res.Code, "_g0.Ctx()") {
+	if !strings.Contains(res.Code, "welsiprt.NewGroup(ctx)") || !strings.Contains(res.Code, "_g0.Ctx()") {
 		t.Fatalf("expected Group rewrite with ctx replacement, got:\n%s", res.Code)
 	}
 	assertValidGoFuncBody(t, res.Code)
@@ -87,11 +87,11 @@ func TestTransformArrowNullishTryOp(t *testing.T) {
     return add(1, val), nil
   }
 `
-	res, err := Transform(src, "process.gwan", 20)
+	res, err := Transform(src, "process.wsp", 20)
 	if err != nil {
 		t.Fatalf("Transform failed: %v", err)
 	}
-	if !strings.Contains(res.Code, "gwanrt.Coalesce(limit, 20)") {
+	if !strings.Contains(res.Code, "welsiprt.Coalesce(limit, 20)") {
 		t.Fatalf("expected Coalesce rewrite, got:\n%s", res.Code)
 	}
 	if !strings.Contains(res.Code, "[:0:0]") {
@@ -103,7 +103,7 @@ func TestTransformArrowNullishTryOp(t *testing.T) {
 	if !strings.Contains(res.Code, "func(a int, b int64) int64 { return int64(a) + b }") {
 		t.Fatalf("expected typed arrow rewrite, got:\n%s", res.Code)
 	}
-	if !strings.Contains(res.Code, `fmt.Errorf("process.gwan:`) {
+	if !strings.Contains(res.Code, `fmt.Errorf("process.wsp:`) {
 		t.Fatalf("expected try operator error wrapping, got:\n%s", res.Code)
 	}
 	assertValidGoFuncBody(t, res.Code)
@@ -132,7 +132,7 @@ func TestTypeAwareSugarCtxFusedMapAndMapper(t *testing.T) {
     _ = ship
     order := domain.NewOrder(in.Items)?
     orders.Save(order)?
-    return gwan.Map[Output](order), nil
+    return welsip.Map[Output](order), nil
   }
 
   func checkQuota(ctx context.Context, items []OrderItem) (bool, error) {
@@ -143,7 +143,7 @@ func TestTypeAwareSugarCtxFusedMapAndMapper(t *testing.T) {
     return int64(n * 10), nil
   }
 `
-	res, err := TransformWithEnv(src, "create.gwan", 1, env)
+	res, err := TransformWithEnv(src, "create.wsp", 1, env)
 	if err != nil {
 		t.Fatalf("TransformWithEnv failed: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestTypeAwareSugarCtxFusedMapAndMapper(t *testing.T) {
 		t.Fatalf("expected implicit ctx threaded into await.all and upgraded to _g0.Ctx(), got:\n%s", res.Code)
 	}
 	if !strings.Contains(res.Code, "Output{OrderID: order.ID, Total: order.Total, Status: order.Status}") {
-		t.Fatalf("expected compile-time gwan.Map[Output](order) expansion, got:\n%s", res.Code)
+		t.Fatalf("expected compile-time welsip.Map[Output](order) expansion, got:\n%s", res.Code)
 	}
 	assertValidGoFuncBody(t, res.Code)
 }

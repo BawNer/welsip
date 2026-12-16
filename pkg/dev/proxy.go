@@ -78,7 +78,7 @@ func (p *DevProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	dt := p.devtools
 	p.mu.Unlock()
-	if dt != nil && strings.HasPrefix(r.URL.Path, "/_gwan/devtools") {
+	if dt != nil && strings.HasPrefix(r.URL.Path, "/_welsip/devtools") {
 		dt.ServeHTTP(w, r)
 		return
 	}
@@ -96,9 +96,9 @@ func (p *DevProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				rp.ServeHTTP(w, r)
 				return
 			}
-			msg := "gwan dev: backend not ready"
+			msg := "welsip dev: backend not ready"
 			if lastErr != nil {
-				msg = "gwan dev compile error: " + lastErr.Error()
+				msg = "welsip dev compile error: " + lastErr.Error()
 			}
 			http.Error(w, msg, http.StatusServiceUnavailable)
 			return
@@ -109,7 +109,7 @@ func (p *DevProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-ch:
 			timer.Stop()
 		case <-timer.C:
-			http.Error(w, "gwan dev: reload timed out", http.StatusGatewayTimeout)
+			http.Error(w, "welsip dev: reload timed out", http.StatusGatewayTimeout)
 			return
 		case <-r.Context().Done():
 			timer.Stop()

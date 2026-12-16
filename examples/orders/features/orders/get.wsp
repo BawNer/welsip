@@ -1,0 +1,53 @@
+<route method="GET" path="/api/v1/orders/{id}" status="200" />
+
+<rpc service="OrdersService" method="GetOrder" />
+
+<contract>
+  input {
+    ID string @from("path.id") @validate("required")
+  }
+
+  output {
+    Order *domain.Order
+  }
+</contract>
+
+<usecase>
+  orders := inject[ports.OrdersRepo]()
+
+  @cache(ttl="30s", key="in.ID")
+  @trace("orders.get")
+  async func Execute(in Input) (Output, error) {
+    order := orders.GetByID(in.ID)?
+    if order == nil {
+      return Output{}, domain.ErrOrderNotFound
+    }
+    return Output{Order: order}, nil
+  }
+</usecase>
+
+<test>
+  func TestGetOrderUsesCacheAndNotFound(t *testing.T) {
+    repo := &mocks.MockOrdersRepo{
+      GetByIDFunc: func(ctx context.Context, id string) (*domain.Order, error) {
+        if id == "missing" {
+          return nil, nil
+        }
+        return &domain.Order{ID: id, Total: 500}, nil
+      },
+    }
+    uc := New(welsiprt.NewMemoryCache(), repo)
+
+    out1, err := uc.Execute(context.Background(), Input{ID: "o-1"})
+    if err != nil || out1.Order == nil || out1.Order.Total != 500 {
+      t.Fatalf("unexpected out1=%+v err=%v", out1, err)
+    }
+    out2, err := uc.Execute(context.Background(), Input{ID: "o-1"})
+    if err != nil || out2.Order == nil || repo.GetByIDCalls != 1 {
+      t.Fatalf("expected cache hit (1 call), got calls=%d err=%v", repo.GetByIDCalls, err)
+    }
+    if _, err := uc.Execute(context.Background(), Input{ID: "missing"}); err != domain.ErrOrderNotFound {
+      t.Fatalf("expected ErrOrderNotFound, got %v", err)
+    }
+  }
+</test>

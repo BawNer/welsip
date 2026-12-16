@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BawNer/gwan/pkg/compiler"
-	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/welsip/pkg/compiler"
+	"github.com/BawNer/welsip/pkg/ir"
 )
 
 func TestDevProxyBuffersDuringHotSwap(t *testing.T) {
@@ -88,31 +88,31 @@ func TestDevToolsDuringReloadAndError(t *testing.T) {
 	front := httptest.NewServer(proxy)
 	defer front.Close()
 
-	resp, err := http.Get(front.URL + "/_gwan/devtools")
+	resp, err := http.Get(front.URL + "/_welsip/devtools")
 	if err != nil {
 		t.Fatal(err)
 	}
 	htmlBytes, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(htmlBytes), "gwan DevTools") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(htmlBytes), "welsip DevTools") {
 		t.Fatalf("unexpected DevTools HTML response: %d", resp.StatusCode)
 	}
 
 	proj := &ir.Project{
 		ModulePath: "orders",
 		Domain: []ir.DomainFile{{
-			RelPath:  "domain/order.gwan",
+			RelPath:  "domain/order.wsp",
 			Entities: []ir.Entity{{Name: "Order"}},
 		}},
 		Features: []ir.Feature{{
 			Name:    "OrdersCreate",
-			RelPath: "features/orders/create.gwan",
+			RelPath: "features/orders/create.wsp",
 			Route:   &ir.Route{Method: "POST", Path: "/api/v1/orders", Status: 201},
 		}},
 	}
 	dt.SetReady(proj, 42, compiler.WriteStats{Written: 3}, "initial")
 
-	stateResp, err := http.Get(front.URL + "/_gwan/devtools/api/state")
+	stateResp, err := http.Get(front.URL + "/_welsip/devtools/api/state")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +125,8 @@ func TestDevToolsDuringReloadAndError(t *testing.T) {
 		t.Fatalf("unexpected DevToolsState: %+v", st)
 	}
 
-	dt.SetError(errors.New("create.gwan:12: syntax error"), 10, "save")
-	errResp, err := http.Get(front.URL + "/_gwan/devtools/api/state")
+	dt.SetError(errors.New("create.wsp:12: syntax error"), 10, "save")
+	errResp, err := http.Get(front.URL + "/_welsip/devtools/api/state")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestDevToolsDuringReloadAndError(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = errResp.Body.Close()
-	if stErr.Status != "error" || !strings.Contains(stErr.LastError, "create.gwan:12") {
+	if stErr.Status != "error" || !strings.Contains(stErr.LastError, "create.wsp:12") {
 		t.Fatalf("expected error state in DevTools, got %+v", stErr)
 	}
 }

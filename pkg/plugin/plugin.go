@@ -1,8 +1,8 @@
 package plugin
 
-import "github.com/BawNer/gwan/pkg/ir"
+import "github.com/BawNer/welsip/pkg/ir"
 
-// Plugin defines a compile-time gwan plugin (Vite/Nuxt-inspired).
+// Plugin defines a compile-time welsip plugin (Vite/Nuxt-inspired).
 type Plugin interface {
 	Name() string
 	BlockTypes() []string

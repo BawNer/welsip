@@ -20,13 +20,13 @@ func writeFile(t *testing.T, p, c string) {
 
 func TestLintRules(t *testing.T) {
 	tmp := t.TempDir()
-	writeFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"lintapp"}`)
-	writeFile(t, filepath.Join(tmp, "domain/item.gwan"), `
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"lintapp"}`)
+	writeFile(t, filepath.Join(tmp, "domain/item.wsp"), `
 <entity name="Item">
   ID string
 </entity>
 `)
-	writeFile(t, filepath.Join(tmp, "features/items/a.gwan"), `
+	writeFile(t, filepath.Join(tmp, "features/items/a.wsp"), `
 <route method="GET" path="/items/{id}" />
 <store port="ItemsRepo" entity="domain.Item" key="ID" />
 <contract>
@@ -42,7 +42,7 @@ func TestLintRules(t *testing.T) {
   }
 </usecase>
 `)
-	writeFile(t, filepath.Join(tmp, "features/items/b.gwan"), `
+	writeFile(t, filepath.Join(tmp, "features/items/b.wsp"), `
 <route method="GET" path="/items/{id}" />
 <contract>
   input {}
@@ -77,8 +77,8 @@ func TestLintRules(t *testing.T) {
 
 func TestLintCleanProject(t *testing.T) {
 	tmp := t.TempDir()
-	writeFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"cleanapp"}`)
-	writeFile(t, filepath.Join(tmp, "features/ping/get.gwan"), `
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"cleanapp"}`)
+	writeFile(t, filepath.Join(tmp, "features/ping/get.wsp"), `
 <route method="GET" path="/ping/{id}" />
 <contract>
   input {
@@ -109,8 +109,8 @@ func TestLintCleanProject(t *testing.T) {
 
 func TestLintDisableOptionInConfig(t *testing.T) {
 	tmp := t.TempDir()
-	writeFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"lintdisable","lint":{"disable":["missing-test","path-param-validate"]}}`)
-	writeFile(t, filepath.Join(tmp, "features/ping/get.gwan"), `
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"lintdisable","lint":{"disable":["missing-test","path-param-validate"]}}`)
+	writeFile(t, filepath.Join(tmp, "features/ping/get.wsp"), `
 <route method="GET" path="/ping/{id}" />
 <contract>
   input {
@@ -136,14 +136,14 @@ func TestLintDisableOptionInConfig(t *testing.T) {
 
 func TestLintStructureRules(t *testing.T) {
 	tmp := t.TempDir()
-	writeFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"structapp"}`)
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"structapp"}`)
 
-	// Root-level features/orphan.gwan triggers feature-layout, and >150 lines triggers fat-usecase.
+	// Root-level features/orphan.wsp triggers feature-layout, and >150 lines triggers fat-usecase.
 	var body strings.Builder
 	for i := 0; i < 155; i++ {
 		body.WriteString(fmt.Sprintf("  _ = %d\n", i))
 	}
-	writeFile(t, filepath.Join(tmp, "features/orphan.gwan"), fmt.Sprintf(`
+	writeFile(t, filepath.Join(tmp, "features/orphan.wsp"), fmt.Sprintf(`
 <route method="GET" path="/orphan" />
 <contract>
   input {}
@@ -175,7 +175,7 @@ func TestLintStructureRules(t *testing.T) {
 	}
 
 	// Disabling both rules suppresses them cleanly.
-	writeFile(t, filepath.Join(tmp, "gwan.json"), `{"module":"structapp","lint":{"disable":["feature-layout","fat-usecase","missing-test"]}}`)
+	writeFile(t, filepath.Join(tmp, "welsip.json"), `{"module":"structapp","lint":{"disable":["feature-layout","fat-usecase","missing-test"]}}`)
 	issues2, err := LintProject(tmp)
 	if err != nil {
 		t.Fatal(err)

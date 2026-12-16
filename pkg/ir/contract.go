@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/BawNer/gwan/pkg/sfc"
-	"github.com/BawNer/gwan/runtime/gwanrt"
+	"github.com/BawNer/welsip/pkg/sfc"
+	"github.com/BawNer/welsip/runtime/welsiprt"
 )
 
 var (
@@ -225,7 +225,7 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 	}
 	rateLimit := strings.TrimSpace(blk.Attrs["rateLimit"])
 	if rateLimit != "" {
-		if _, _, err := gwanrt.ParseRateLimit(rateLimit); err != nil {
+		if _, _, err := welsiprt.ParseRateLimit(rateLimit); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", file, blk.TagLine, err)
 		}
 	}
@@ -243,7 +243,7 @@ func ParseRoute(file string, blk sfc.Block) (*Route, error) {
 	}
 	maxMemory := strings.TrimSpace(blk.Attrs["maxMemory"])
 	if maxMemory != "" {
-		if _, err := gwanrt.ParseSizeBytes(maxMemory); err != nil {
+		if _, err := welsiprt.ParseSizeBytes(maxMemory); err != nil {
 			return nil, fmt.Errorf("%s:%d: invalid <route> maxMemory %q: %w", file, blk.TagLine, maxMemory, err)
 		}
 	}
@@ -428,8 +428,8 @@ func detectImports(typ string, set map[string]struct{}) {
 	if strings.Contains(typ, "time.") {
 		set["time"] = struct{}{}
 	}
-	if strings.Contains(typ, "gwanrt.") {
-		set["github.com/BawNer/gwan/runtime/gwanrt"] = struct{}{}
+	if strings.Contains(typ, "welsiprt.") {
+		set["github.com/BawNer/welsip/runtime/welsiprt"] = struct{}{}
 	}
 }
 

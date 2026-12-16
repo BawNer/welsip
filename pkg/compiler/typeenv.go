@@ -4,8 +4,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/ir"
-	"github.com/BawNer/gwan/pkg/sugar"
+	"github.com/BawNer/welsip/pkg/ir"
+	"github.com/BawNer/welsip/pkg/sugar"
 )
 
 var (
@@ -14,7 +14,7 @@ var (
 )
 
 // buildFeatureTypeEnv constructs a TypeEnv for a single feature using project domain entities,
-// ports (<store>, <sql>, gwanrt), and the feature's contract and inject[] dependencies.
+// ports (<store>, <sql>, welsiprt), and the feature's contract and inject[] dependencies.
 func buildFeatureTypeEnv(proj *ir.Project, feat ir.Feature, rawUseCase string) *sugar.TypeEnv {
 	env := sugar.NewTypeEnv()
 
@@ -131,11 +131,11 @@ func buildFeatureTypeEnv(proj *ir.Project, feat ir.Feature, rawUseCase string) *
 		}
 	}
 
-	// Built-in gwanrt port methods
-	portMethods["gwanrt.EventBus"] = map[string]methodSig{
+	// Built-in welsiprt port methods
+	portMethods["welsiprt.EventBus"] = map[string]methodSig{
 		"Publish": {totalParamsWithCtx: 3},
 	}
-	portMethods["gwanrt.CacheStore"] = map[string]methodSig{
+	portMethods["welsiprt.CacheStore"] = map[string]methodSig{
 		"Get": {totalParamsWithCtx: 2},
 		"Set": {totalParamsWithCtx: 4},
 	}

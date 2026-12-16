@@ -1,8 +1,8 @@
 package ir
 
-import "github.com/BawNer/gwan/pkg/sfc"
+import "github.com/BawNer/welsip/pkg/sfc"
 
-// Project holds the complete parsed and analyzed intermediate representation of a gwan app.
+// Project holds the complete parsed and analyzed intermediate representation of a welsip app.
 type Project struct {
 	RootDir           string
 	ModulePath        string
@@ -17,7 +17,7 @@ type Project struct {
 	Features          []Feature
 }
 
-// CustomProvider configures an escape-hatch Go dependency in gwan.json.
+// CustomProvider configures an escape-hatch Go dependency in welsip.json.
 type CustomProvider struct {
 	Port     string `json:"port"`
 	Import   string `json:"import"`
@@ -26,14 +26,14 @@ type CustomProvider struct {
 	External bool   `json:"external,omitempty"`
 }
 
-// CustomMiddleware configures an escape-hatch HTTP middleware in gwan.json.
+// CustomMiddleware configures an escape-hatch HTTP middleware in welsip.json.
 type CustomMiddleware struct {
 	Import string `json:"import"`
 	Alias  string `json:"alias,omitempty"`
 	Expr   string `json:"expr"`
 }
 
-// DomainFile represents a parsed domain/*.gwan file.
+// DomainFile represents a parsed domain/*.wsp file.
 type DomainFile struct {
 	FilePath  string
 	RelPath   string
@@ -94,7 +94,7 @@ type CodeSection struct {
 	RelPath   string
 }
 
-// Feature represents a parsed features/**/*.gwan SFC.
+// Feature represents a parsed features/**/*.wsp SFC.
 type Feature struct {
 	Name          string // e.g. "CreateOrder" or "OrdersCreate"
 	PackageAlias  string

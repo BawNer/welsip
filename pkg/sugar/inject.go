@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/welsip/pkg/ir"
 )
 
 var injectRe = regexp.MustCompile(`^(\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:=\s*inject\[([^\]]+)\]\(\s*\)\s*(?://.*)?$`)
@@ -24,7 +24,7 @@ func ExtractInjects(src string, startLine int) (string, []ir.InjectedDep) {
 			Type:    strings.TrimSpace(m[3]),
 			Line:    startLine + i,
 		})
-		lines[i] = m[1] + "// gwan:inject " + m[2]
+		lines[i] = m[1] + "// welsip:inject " + m[2]
 	}
 	return strings.Join(lines, "\n"), deps
 }

@@ -6,12 +6,12 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/BawNer/gwan/pkg/compiler"
+	"github.com/BawNer/welsip/pkg/compiler"
 )
 
 const maxUseCaseLines = 150
 
-// Issue represents a lint diagnostic found in a gwan project.
+// Issue represents a lint diagnostic found in a welsip project.
 type Issue struct {
 	File     string
 	Line     int
@@ -24,7 +24,7 @@ func (i Issue) String() string {
 	return fmt.Sprintf("%s:%d: [%s/%s] %s", i.File, i.Line, i.Severity, i.Rule, i.Message)
 }
 
-// LintProject analyzes a gwan project for architectural, routing, and style issues.
+// LintProject analyzes a welsip project for architectural, routing, and style issues.
 func LintProject(projectDir string) ([]Issue, error) {
 	proj, _, domainImps, ucImps, err := compiler.LoadProject(projectDir)
 	if err != nil {
@@ -41,7 +41,7 @@ func LintProject(projectDir string) ([]Issue, error) {
 	// 1. Clean Architecture boundary check (always enforced)
 	if archErr := compiler.CheckArchitecture(proj, domainImps, ucImps); archErr != nil {
 		issues = append(issues, Issue{
-			File:     "gwan.json",
+			File:     "welsip.json",
 			Line:     1,
 			Severity: "error",
 			Rule:     "clean-arch",
@@ -151,7 +151,7 @@ func LintProject(projectDir string) ([]Issue, error) {
 						Line:     feat.UseCase.StartLine,
 						Severity: "warning",
 						Rule:     "fat-usecase",
-						Message:  fmt.Sprintf("usecase %s has %d logic lines (recommended <= %d); extract invariants into domain/*.gwan or split the feature", feat.Name, n, maxUseCaseLines),
+						Message:  fmt.Sprintf("usecase %s has %d logic lines (recommended <= %d); extract invariants into domain/*.wsp or split the feature", feat.Name, n, maxUseCaseLines),
 					})
 				}
 			}
@@ -166,7 +166,7 @@ func LintProject(projectDir string) ([]Issue, error) {
 					Line:     1,
 					Severity: "warning",
 					Rule:     "feature-layout",
-					Message:  fmt.Sprintf("feature %q should live under a bounded-context directory (e.g. features/<context>/<action>.gwan)", feat.RelPath),
+					Message:  fmt.Sprintf("feature %q should live under a bounded-context directory (e.g. features/<context>/<action>.wsp)", feat.RelPath),
 				})
 			}
 		}

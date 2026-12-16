@@ -1,6 +1,6 @@
 package sfc
 
-// Block represents a single top-level section inside a .gwan Single-File Component.
+// Block represents a single top-level section inside a .wsp Single-File Component.
 type Block struct {
 	Type        string
 	Attrs       map[string]string
@@ -10,7 +10,7 @@ type Block struct {
 	SelfClosing bool
 }
 
-// Document represents a parsed .gwan file.
+// Document represents a parsed .wsp file.
 type Document struct {
 	FilePath string
 	Blocks   []Block

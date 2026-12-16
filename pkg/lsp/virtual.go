@@ -7,50 +7,50 @@ import (
 	"go/token"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/compiler"
-	"github.com/BawNer/gwan/pkg/ir"
-	"github.com/BawNer/gwan/pkg/sfc"
-	"github.com/BawNer/gwan/pkg/sugar"
+	"github.com/BawNer/welsip/pkg/compiler"
+	"github.com/BawNer/welsip/pkg/ir"
+	"github.com/BawNer/welsip/pkg/sfc"
+	"github.com/BawNer/welsip/pkg/sugar"
 )
 
-// VirtualDoc represents a .gwan file projected into a virtual Go buffer
+// VirtualDoc represents a .wsp file projected into a virtual Go buffer
 // with bidirectional 0-based line maps (Volar approach).
 type VirtualDoc struct {
 	GoCode      string
-	GwanToGo    map[int]int
-	GoToGwan    map[int]int
+	WelsipToGo    map[int]int
+	GoToWelsip    map[int]int
 	Diagnostics []Diagnostic
 }
 
-// MapGoLineToGwan translates a 0-based Go buffer line back to a 0-based .gwan line.
-func (v *VirtualDoc) MapGoLineToGwan(goLine int) int {
+// MapGoLineToWelsip translates a 0-based Go buffer line back to a 0-based .wsp line.
+func (v *VirtualDoc) MapGoLineToWelsip(goLine int) int {
 	if v == nil {
 		return goLine
 	}
-	if l, ok := v.GoToGwan[goLine]; ok {
+	if l, ok := v.GoToWelsip[goLine]; ok {
 		return l
 	}
 	for l := goLine; l >= 0; l-- {
-		if gl, ok := v.GoToGwan[l]; ok {
+		if gl, ok := v.GoToWelsip[l]; ok {
 			return gl
 		}
 	}
 	return 0
 }
 
-// MapGwanLineToGo translates a 0-based .gwan line to a 0-based virtual Go line.
-func (v *VirtualDoc) MapGwanLineToGo(gwanLine int) int {
+// MapWelsipLineToGo translates a 0-based .wsp line to a 0-based virtual Go line.
+func (v *VirtualDoc) MapWelsipLineToGo(welsipLine int) int {
 	if v == nil {
-		return gwanLine
+		return welsipLine
 	}
-	if l, ok := v.GwanToGo[gwanLine]; ok {
+	if l, ok := v.WelsipToGo[welsipLine]; ok {
 		return l
 	}
 	return 0
 }
 
-// ProjectToGo projects a .gwan SFC into a virtual Go file and parses it with go/parser
-// to surface Go syntax diagnostics mapped back to .gwan lines.
+// ProjectToGo projects a .wsp SFC into a virtual Go file and parses it with go/parser
+// to surface Go syntax diagnostics mapped back to .wsp lines.
 func ProjectToGo(uri, content string) (*VirtualDoc, error) {
 	fileName := uriToPath(uri)
 	doc, err := sfc.Parse(fileName, content)
@@ -59,20 +59,20 @@ func ProjectToGo(uri, content string) (*VirtualDoc, error) {
 	}
 
 	v := &VirtualDoc{
-		GwanToGo: make(map[int]int),
-		GoToGwan: make(map[int]int),
+		WelsipToGo: make(map[int]int),
+		GoToWelsip: make(map[int]int),
 	}
 
 	var b strings.Builder
 	goLine := 0
-	writeLine := func(line string, gwanOneBased int) {
+	writeLine := func(line string, welsipOneBased int) {
 		b.WriteString(line)
 		b.WriteByte('\n')
-		if gwanOneBased > 0 {
-			g0 := gwanOneBased - 1
-			v.GoToGwan[goLine] = g0
-			if _, exists := v.GwanToGo[g0]; !exists {
-				v.GwanToGo[g0] = goLine
+		if welsipOneBased > 0 {
+			g0 := welsipOneBased - 1
+			v.GoToWelsip[goLine] = g0
+			if _, exists := v.WelsipToGo[g0]; !exists {
+				v.WelsipToGo[g0] = goLine
 			}
 		}
 		goLine++
@@ -138,7 +138,7 @@ func ProjectToGo(uri, content string) (*VirtualDoc, error) {
 				impSet["fmt"] = struct{}{}
 			}
 			if res.UsesRuntime {
-				impSet["github.com/BawNer/gwan/runtime/gwanrt"] = struct{}{}
+				impSet["github.com/BawNer/welsip/runtime/welsiprt"] = struct{}{}
 			}
 			code := res.Code
 			startLine := blk.StartLine
@@ -166,11 +166,11 @@ func ProjectToGo(uri, content string) (*VirtualDoc, error) {
 	if _, parseErr := parser.ParseFile(fset, fileName+".go", v.GoCode, parser.AllErrors); parseErr != nil {
 		if el, ok := parseErr.(scanner.ErrorList); ok {
 			for _, e := range el {
-				gwanLine := v.MapGoLineToGwan(e.Pos.Line - 1) + 1
+				welsipLine := v.MapGoLineToWelsip(e.Pos.Line - 1) + 1
 				v.Diagnostics = append(v.Diagnostics, Diagnostic{
-					Range:    lineRange(content, gwanLine),
+					Range:    lineRange(content, welsipLine),
 					Severity: 1,
-					Source:   "gwan-go",
+					Source:   "welsip-go",
 					Message:  e.Msg,
 				})
 			}

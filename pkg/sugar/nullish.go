@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// DesugarNullish rewrites `a ?? b` (outside strings/comments) into `gwanrt.Coalesce(a, b)`.
+// DesugarNullish rewrites `a ?? b` (outside strings/comments) into `welsiprt.Coalesce(a, b)`.
 func DesugarNullish(src string) (string, bool) {
 	used := false
 	for {
@@ -19,7 +19,7 @@ func DesugarNullish(src string) (string, bool) {
 
 		lhs := strings.TrimSpace(src[lhsStart:idx])
 		rhs := strings.TrimSpace(src[idx+2 : rhsEnd])
-		call := fmt.Sprintf("gwanrt.Coalesce(%s, %s)", lhs, rhs)
+		call := fmt.Sprintf("welsiprt.Coalesce(%s, %s)", lhs, rhs)
 		src = src[:lhsStart] + call + src[rhsEnd:]
 	}
 	return src, used

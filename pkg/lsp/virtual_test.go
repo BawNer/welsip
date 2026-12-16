@@ -27,7 +27,7 @@ func TestProjectToGoAndDiagnosticsMapping(t *testing.T) {
   }
 </usecase>
 `
-	vdoc, err := ProjectToGo("file:///tmp/order.gwan", src)
+	vdoc, err := ProjectToGo("file:///tmp/order.wsp", src)
 	if err != nil {
 		t.Fatalf("ProjectToGo failed: %v", err)
 	}
@@ -41,19 +41,19 @@ func TestProjectToGoAndDiagnosticsMapping(t *testing.T) {
 
 	// `val := 1 +` is at 1-based line 17 (0-based line 16) or nearby `return` on line 18 (0-based 17).
 	d := vdoc.Diagnostics[0]
-	if d.Source != "gwan-go" || d.Range.Start.Line < 15 || d.Range.Start.Line > 18 {
-		t.Fatalf("expected mapped diagnostic around .gwan line 17-18, got %+v", d)
+	if d.Source != "welsip-go" || d.Range.Start.Line < 15 || d.Range.Start.Line > 18 {
+		t.Fatalf("expected mapped diagnostic around .wsp line 17-18, got %+v", d)
 	}
 
 	// Also verify AnalyzeDocument surfaces it
-	diags := AnalyzeDocument("file:///tmp/order.gwan", src)
+	diags := AnalyzeDocument("file:///tmp/order.wsp", src)
 	foundGoErr := false
 	for _, dg := range diags {
-		if dg.Source == "gwan-go" {
+		if dg.Source == "welsip-go" {
 			foundGoErr = true
 		}
 	}
 	if !foundGoErr {
-		t.Fatalf("expected AnalyzeDocument to include gwan-go diagnostic, got %+v", diags)
+		t.Fatalf("expected AnalyzeDocument to include welsip-go diagnostic, got %+v", diags)
 	}
 }

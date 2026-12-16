@@ -44,7 +44,7 @@ func TestEndToEndOrdersServer(t *testing.T) {
 
 	cmd := exec.Command(binPath)
 	cmd.Dir = ordersDir
-	cmd.Env = append(os.Environ(), "GWAN_ADDR="+addr)
+	cmd.Env = append(os.Environ(), "WELSIP_ADDR="+addr)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestEndToEndOrdersServer(t *testing.T) {
 	client := &http.Client{Timeout: 2 * time.Second}
 	ready := false
 	for i := 0; i < 40; i++ {
-		if resp, err := client.Get(base + "/_gwan/live"); err == nil {
+		if resp, err := client.Get(base + "/_welsip/live"); err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				ready = true
@@ -71,10 +71,10 @@ func TestEndToEndOrdersServer(t *testing.T) {
 		t.Fatal("orders server did not become live in time")
 	}
 
-	// 1. /_gwan/ready -> 200
-	respReady, err := client.Get(base + "/_gwan/ready")
+	// 1. /_welsip/ready -> 200
+	respReady, err := client.Get(base + "/_welsip/ready")
 	if err != nil || respReady.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on /_gwan/ready, got err=%v resp=%v", err, respReady)
+		t.Fatalf("expected 200 on /_welsip/ready, got err=%v resp=%v", err, respReady)
 	}
 	_ = respReady.Body.Close()
 
@@ -154,7 +154,7 @@ func TestEndToEndOrdersServer(t *testing.T) {
 	metBody, _ := io.ReadAll(rMet.Body)
 	_ = rMet.Body.Close()
 	metStr := string(metBody)
-	if !strings.Contains(metStr, "gwan_http_requests_total") || !strings.Contains(metStr, "gwan_cache_requests_total") {
+	if !strings.Contains(metStr, "welsip_http_requests_total") || !strings.Contains(metStr, "welsip_cache_requests_total") {
 		t.Fatalf("expected HTTP & cache metrics in /metrics:\n%s", metStr)
 	}
 

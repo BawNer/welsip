@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/ir"
-	"github.com/BawNer/gwan/pkg/sugar"
+	"github.com/BawNer/welsip/pkg/ir"
+	"github.com/BawNer/welsip/pkg/sugar"
 )
 
-// SugarConfig allows per-feature overrides of syntactic sugar passes in gwan.json.
+// SugarConfig allows per-feature overrides of syntactic sugar passes in welsip.json.
 type SugarConfig struct {
 	TryOp       *bool `json:"tryOp,omitempty"`
 	Async       *bool `json:"async,omitempty"`
@@ -21,12 +21,12 @@ type SugarConfig struct {
 	Mapper      *bool `json:"mapper,omitempty"`
 }
 
-// LintConfig configures linter rule suppression in gwan.json.
+// LintConfig configures linter rule suppression in welsip.json.
 type LintConfig struct {
 	Disable []string `json:"disable,omitempty"`
 }
 
-// Config represents gwan.json at the root of a gwan project.
+// Config represents welsip.json at the root of a welsip project.
 type Config struct {
 	Module      string                `json:"module"`
 	OutDir      string                `json:"outDir"`
@@ -66,9 +66,9 @@ func (c Config) ResolveSugarOptions() (sugar.Options, error) {
 	return opts, nil
 }
 
-// LoadConfig reads gwan.json from projectDir and applies defaults.
+// LoadConfig reads welsip.json from projectDir and applies defaults.
 func LoadConfig(projectDir string) (Config, error) {
-	cfgPath := filepath.Join(projectDir, "gwan.json")
+	cfgPath := filepath.Join(projectDir, "welsip.json")
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
 		return Config{}, fmt.Errorf("read %s: %w", cfgPath, err)

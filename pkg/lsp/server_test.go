@@ -50,7 +50,7 @@ func TestLSPDiagnosticsCompletionAndLifecycle(t *testing.T) {
 		"method":  "textDocument/didOpen",
 		"params": map[string]any{
 			"textDocument": map[string]any{
-				"uri":  "file:///tmp/order.gwan",
+				"uri":  "file:///tmp/order.wsp",
 				"text": badDoc,
 			},
 		},
@@ -69,13 +69,13 @@ func TestLSPDiagnosticsCompletionAndLifecycle(t *testing.T) {
 		t.Fatalf("unexpected diagnostic message: %q", firstMsg)
 	}
 
-	// 3. didChange with valid .gwan clears diagnostics
+	// 3. didChange with valid .wsp clears diagnostics
 	goodDoc := "<route method=\"GET\" path=\"/ping\" />\n<contract>\n  input {}\n  output {}\n</contract>\n<usecase>\n  async func Execute(in Input) (Output, error) {\n    return Output{}, nil\n  }\n</usecase>\n"
 	send(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "textDocument/didChange",
 		"params": map[string]any{
-			"textDocument":   map[string]any{"uri": "file:///tmp/order.gwan"},
+			"textDocument":   map[string]any{"uri": "file:///tmp/order.wsp"},
 			"contentChanges": []map[string]any{{"text": goodDoc}},
 		},
 	})
@@ -90,7 +90,7 @@ func TestLSPDiagnosticsCompletionAndLifecycle(t *testing.T) {
 		"jsonrpc": "2.0",
 		"method":  "textDocument/didChange",
 		"params": map[string]any{
-			"textDocument":   map[string]any{"uri": "file:///tmp/order.gwan"},
+			"textDocument":   map[string]any{"uri": "file:///tmp/order.wsp"},
 			"contentChanges": []map[string]any{{"text": partialDoc}},
 		},
 	})
@@ -100,7 +100,7 @@ func TestLSPDiagnosticsCompletionAndLifecycle(t *testing.T) {
 		"id":      2,
 		"method":  "textDocument/completion",
 		"params": map[string]any{
-			"textDocument": map[string]any{"uri": "file:///tmp/order.gwan"},
+			"textDocument": map[string]any{"uri": "file:///tmp/order.wsp"},
 			"position":     Position{Line: 2, Character: 3},
 		},
 	})

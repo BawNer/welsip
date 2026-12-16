@@ -21,17 +21,17 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Build CLI and LSP binaries
-        run: go build -o /tmp/gwan ./cmd/gwan && go build -o /tmp/gwan-ls ./cmd/gwan-ls
+        run: go build -o /tmp/welsip ./cmd/welsip && go build -o /tmp/welsip-ls ./cmd/welsip-ls
       - name: Test
         run: go test ./...
       - name: Format check orders example
-        run: go run ./cmd/gwan fmt --check --dir examples/orders
+        run: go run ./cmd/welsip fmt --check --dir examples/orders
       - name: Lint orders example
-        run: go run ./cmd/gwan lint --dir examples/orders
+        run: go run ./cmd/welsip lint --dir examples/orders
       - name: Compile orders example
-        run: go run ./cmd/gwan build --dir examples/orders
-      - name: Run generated gwan tests for orders example
-        run: go run ./cmd/gwan test --dir examples/orders
+        run: go run ./cmd/welsip build --dir examples/orders
+      - name: Run generated welsip tests for orders example
+        run: go run ./cmd/welsip test --dir examples/orders
       - name: Build generated orders server
         run: |
           cd examples/orders

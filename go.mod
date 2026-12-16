@@ -1,3 +1,3 @@
-module github.com/BawNer/gwan
+module github.com/BawNer/welsip
 
 go 1.24

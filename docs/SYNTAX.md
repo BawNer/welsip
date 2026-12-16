@@ -1,8 +1,8 @@
-# `.gwan` SFC Syntax Reference (v0.4)
+# `.wsp` SFC Syntax Reference (v0.4)
 
-A `.gwan` file is a Single-File Component divided into top-level XML-like blocks. Top-level `<!-- ... -->` and `// ...` comments are ignored.
+A `.wsp` file is a Single-File Component divided into top-level XML-like blocks. Top-level `<!-- ... -->` and `// ...` comments are ignored.
 
-## Domain Blocks (`domain/*.gwan`)
+## Domain Blocks (`domain/*.wsp`)
 
 ### `<entity name="Name">`
 Declares a domain struct. Standard library imports such as `time` are detected automatically.
@@ -18,7 +18,7 @@ Declares a domain struct. Standard library imports such as `time` are detected a
 ```
 
 ### `<errors>`
-Declares typed `gwanrt.DomainError` variables with HTTP status mapping:
+Declares typed `welsiprt.DomainError` variables with HTTP status mapping:
 ```go
 <errors>
   ErrEmptyItems    = "order must contain at least one item" @http(400)
@@ -29,30 +29,30 @@ Declares typed `gwanrt.DomainError` variables with HTTP status mapping:
 ### `<domain>`
 Pure Go+ domain functions. Cannot import transport or database packages.
 
-## Feature Blocks (`features/**/*.gwan`)
+## Feature Blocks (`features/**/*.wsp`)
 
 ### `<route method="POST" path="/api/v1/orders" status="201" auth="user" rateLimit="120/m" />`
-Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional default success status code (defaults to `200`, overridable dynamically per request via `gwanrt.SetStatus(ctx, code)`), optional auth rule (`auth` — enforced globally or resource-scoped via `gwanrt.Authorizer`), rate limiting (`rateLimit="100/m"`, `rateLimitBy="ip|user|user_or_ip"`), multipart input (`content="multipart"`, `maxMemory="32MB"`), streaming output (`response="stream"` via `gwanrt.SetStream`), and empty JSON bodies (`allowEmptyBody="true"`, automatic on `PATCH`).
+Self-closing tag declaring the HTTP method, Go 1.22+ path pattern, optional default success status code (defaults to `200`, overridable dynamically per request via `welsiprt.SetStatus(ctx, code)`), optional auth rule (`auth` — enforced globally or resource-scoped via `welsiprt.Authorizer`), rate limiting (`rateLimit="100/m"`, `rateLimitBy="ip|user|user_or_ip"`), multipart input (`content="multipart"`, `maxMemory="32MB"`), streaming output (`response="stream"` via `welsiprt.SetStream`), and empty JSON bodies (`allowEmptyBody="true"`, automatic on `PATCH`).
 
 ### `<cron every="1m" />` and `<subscribe topic="order.created" />`
-Self-closing tags that wire a feature's `<usecase>` into a background `gwanrt.CronWorker` or `gwanrt.EventBus` subscription.
+Self-closing tags that wire a feature's `<usecase>` into a background `welsiprt.CronWorker` or `welsiprt.EventBus` subscription.
 
 ### `<rpc service="OrdersService" method="CreateOrder" />`
 Self-closing block handled by the `rpc` plugin. Generates Protobuf v3 schema (`api/proto/<module>.proto`) and an HTTP/JSON RPC adapter mounted at `/rpc/<module>.v1.<Service>/<Method>` sharing the same `<usecase>`.
 
 ### `<contract>`
 Declares optional Go `import` statements (to reference external DTO types directly) plus `input { ... }` and/or `output { ... }` DTO structs with compile-time annotations:
-- `@normalize("trim,lower")` — runs `Input.Normalize()` automatically before `Input.Validate()` (supports `string`, `*string`, and `gwanrt.Nullable[string]`)
+- `@normalize("trim,lower")` — runs `Input.Normalize()` automatically before `Input.Validate()` (supports `string`, `*string`, and `welsiprt.Nullable[string]`)
 - `@validate("required")`, `@validate("min=1")` — zero-reflection validation collecting all field errors into `Input.Validate() error`
-- `@from("path.id")`, `@from("query.status")`, `@from("header.x-request-id")`, `@from("auth.sub")`, `@from("form.title")`, `@from("file.avatar")` — parameter, claim, form, and multipart `*gwanrt.UploadedFile` binding (automatically tagged `json:"-"` unless overridden by `@json`)
+- `@from("path.id")`, `@from("query.status")`, `@from("header.x-request-id")`, `@from("auth.sub")`, `@from("form.title")`, `@from("file.avatar")` — parameter, claim, form, and multipart `*welsiprt.UploadedFile` binding (automatically tagged `json:"-"` unless overridden by `@json`)
 - `@json("custom_name")` — explicit JSON field tag (defaults to `snake_case`, or `"-"` for `@from` fields)
-- Tri-state PATCH fields via `gwanrt.Nullable[T]` (`Set`, `Valid`, `Value` distinguishing omitted, `null`, and set)
+- Tri-state PATCH fields via `welsiprt.Nullable[T]` (`Set`, `Valid`, `Value` distinguishing omitted, `null`, and set)
 
 ### `<store port="OrdersRepo" entity="domain.Order" key="ID" />`
 Self-closing block handled by the `memstore` plugin. Generates `ports.<Port>` and a thread-safe in-memory implementation.
 
 ### `<sql port="OrdersSQLRepo">`
-Custom block handled by the `sqlstore` plugin. Generates `ports.<Port>`, a `database/sql` repository implementation using `ConnFromCtx`, and `SQLTxManager` implementing `gwanrt.TxManager` for `@tx`.
+Custom block handled by the `sqlstore` plugin. Generates `ports.<Port>`, a `database/sql` repository implementation using `ConnFromCtx`, and `SQLTxManager` implementing `welsiprt.TxManager` for `@tx`.
 ```sql
 <sql port="OrdersSQLRepo">
   -- name: Save(o *domain.Order) error
@@ -72,8 +72,8 @@ Contains DI macros, decorators, and the feature execution function:
   - `fut := async fn(arg1, arg2)` and `res := await fut?`
   - `a, b := await.all(fn1(ctx, x), fn2(ctx, y))?`
 - **Error propagation**: `val := expr?` or `stmt()?`
-- **Implicit `ctx`**: context-aware methods (such as injected `ports.*` repositories, `gwanrt.EventBus.Publish`, and local `func f(ctx context.Context, ...)` helpers) receive `ctx` automatically when omitted (`orders.Save(order)?`)
-- **Compile-time mapper**: `out := gwan.Map[Output](order)` expands to a direct struct literal matching fields (and `ID` ↔ `<Entity>ID`) at compile time
+- **Implicit `ctx`**: context-aware methods (such as injected `ports.*` repositories, `welsiprt.EventBus.Publish`, and local `func f(ctx context.Context, ...)` helpers) receive `ctx` automatically when omitted (`orders.Save(order)?`)
+- **Compile-time mapper**: `out := welsip.Map[Output](order)` expands to a direct struct literal matching fields (and `ID` ↔ `<Entity>ID`) at compile time
 - **Arrow functions**:
   - `items.filter(i => i.Qty > 0)`
   - `items.filter(i => i.Qty > 0).map(i => i.SKU)` (fused into a single zero-intermediate-allocation loop; element type inferred automatically when resolvable)
@@ -83,4 +83,4 @@ Contains DI macros, decorators, and the feature execution function:
 - **Nullish coalescing**: `val := a ?? fallback`
 
 ### `<test>`
-Optional unit test block compiled into `internal/gen/usecase/<feature>/usecase_test.go` with access to auto-generated `mocks.Mock<Port>` implementations and executed by `gwan test`.
+Optional unit test block compiled into `internal/gen/usecase/<feature>/usecase_test.go` with access to auto-generated `mocks.Mock<Port>` implementations and executed by `welsip test`.

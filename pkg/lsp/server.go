@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// Server implements a zero-dependency Language Server Protocol server for .gwan files.
+// Server implements a zero-dependency Language Server Protocol server for .wsp files.
 type Server struct {
 	in       *bufio.Reader
 	out      io.Writer
@@ -74,8 +74,8 @@ func (s *Server) handle(req RequestMessage) bool {
 				"renameProvider":     true,
 			},
 			"serverInfo": map[string]any{
-				"name":    "gwan-ls",
-				"version": "1.2.0",
+				"name":    "welsip-ls",
+				"version": "1.3.0",
 			},
 		})
 	case "initialized":

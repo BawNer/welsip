@@ -25,7 +25,7 @@ func TestParseMultipleBlocksAndLineNumbers(t *testing.T) {
   }
 </usecase>
 `
-	doc, err := Parse("create.gwan", src)
+	doc, err := Parse("create.wsp", src)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestParseErrors(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := Parse("bad.gwan", tc.src)
+			_, err := Parse("bad.wsp", tc.src)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected error containing %q, got %v", tc.want, err)
 			}

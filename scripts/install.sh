@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="BawNer/gwan"
-INSTALL_DIR="${GWAN_INSTALL_DIR:-$HOME/.local/bin}"
+REPO="BawNer/welsip"
+INSTALL_DIR="${WELSIP_INSTALL_DIR:-$HOME/.local/bin}"
 
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 ARCH="$(uname -m)"
@@ -18,16 +18,16 @@ case "$ARCH" in
   *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;
 esac
 
-TAG="${GWAN_VERSION:-}"
+TAG="${WELSIP_VERSION:-}"
 if [ -z "$TAG" ]; then
   TAG="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)"
 fi
 if [ -z "$TAG" ]; then
-  echo "Failed to determine latest gwan release tag" >&2
+  echo "Failed to determine latest welsip release tag" >&2
   exit 1
 fi
 
-ARCHIVE="gwan_${TAG}_${OS}_${ARCH}.tar.gz"
+ARCHIVE="welsip_${TAG}_${OS}_${ARCH}.tar.gz"
 URL="https://github.com/${REPO}/releases/download/${TAG}/${ARCHIVE}"
 
 TMP_DIR="$(mktemp -d)"
@@ -38,9 +38,9 @@ curl -fsSL "$URL" -o "${TMP_DIR}/${ARCHIVE}"
 tar -C "$TMP_DIR" -xzf "${TMP_DIR}/${ARCHIVE}"
 
 mkdir -p "$INSTALL_DIR"
-mv "${TMP_DIR}/gwan" "${INSTALL_DIR}/gwan"
-mv "${TMP_DIR}/gwan-ls" "${INSTALL_DIR}/gwan-ls"
-chmod +x "${INSTALL_DIR}/gwan" "${INSTALL_DIR}/gwan-ls"
+mv "${TMP_DIR}/welsip" "${INSTALL_DIR}/welsip"
+mv "${TMP_DIR}/welsip-ls" "${INSTALL_DIR}/welsip-ls"
+chmod +x "${INSTALL_DIR}/welsip" "${INSTALL_DIR}/welsip-ls"
 
-echo "Installed gwan and gwan-ls (${TAG}) to ${INSTALL_DIR}"
+echo "Installed welsip and welsip-ls (${TAG}) to ${INSTALL_DIR}"
 echo "Make sure ${INSTALL_DIR} is in your PATH."

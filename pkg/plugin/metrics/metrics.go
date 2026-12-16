@@ -1,6 +1,6 @@
 package metrics
 
-import "github.com/BawNer/gwan/pkg/plugin"
+import "github.com/BawNer/welsip/pkg/plugin"
 
 // Plugin enables Prometheus /metrics exposition and automatic per-route HTTP latency/status
 // instrumentation in transport plugins such as httpstd.

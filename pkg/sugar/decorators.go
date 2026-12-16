@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/welsip/pkg/ir"
 )
 
 var decLineRe = regexp.MustCompile(`^(\s*)@([A-Za-z_][A-Za-z0-9_]*)(?:\(([^)]*)\))?\s*(?://.*)?$`)
@@ -38,7 +38,7 @@ func ExtractDecorators(src string, startLine int) (string, []ir.Decorator) {
 			Arg:  arg,
 			Line: startLine + i,
 		})
-		lines[i] = m[1] + "// gwan:decorator @" + m[2]
+		lines[i] = m[1] + "// welsip:decorator @" + m[2]
 	}
 
 	return strings.Join(lines, "\n"), decs

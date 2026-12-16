@@ -33,7 +33,7 @@ func (r *Registry) Resolve(names []string) ([]Plugin, error) {
 	for _, name := range names {
 		p, ok := r.plugins[name]
 		if !ok {
-			return nil, fmt.Errorf("unknown gwan plugin %q", name)
+			return nil, fmt.Errorf("unknown welsip plugin %q", name)
 		}
 		out = append(out, p)
 	}

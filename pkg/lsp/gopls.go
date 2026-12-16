@@ -23,9 +23,9 @@ type GoplsClient struct {
 	opened  map[string]int
 }
 
-// NewGoplsClient starts `gopls` if available on PATH and GWAN_LS_DISABLE_GOPLS != "1".
+// NewGoplsClient starts `gopls` if available on PATH and WELSIP_LS_DISABLE_GOPLS != "1".
 func NewGoplsClient(rootURI string) *GoplsClient {
-	if os.Getenv("GWAN_LS_DISABLE_GOPLS") == "1" {
+	if os.Getenv("WELSIP_LS_DISABLE_GOPLS") == "1" {
 		return nil
 	}
 	path, err := exec.LookPath("gopls")
@@ -67,11 +67,11 @@ func NewGoplsClient(rootURI string) *GoplsClient {
 }
 
 // SyncVirtual sends the projected virtual Go buffer to gopls.
-func (c *GoplsClient) SyncVirtual(gwanURI string, vdoc *VirtualDoc) {
+func (c *GoplsClient) SyncVirtual(welsipURI string, vdoc *VirtualDoc) {
 	if c == nil || vdoc == nil {
 		return
 	}
-	virtURI := gwanURI + ".virtual.go"
+	virtURI := welsipURI + ".virtual.go"
 	c.mu.Lock()
 	ver := c.opened[virtURI] + 1
 	c.opened[virtURI] = ver
@@ -95,13 +95,13 @@ func (c *GoplsClient) SyncVirtual(gwanURI string, vdoc *VirtualDoc) {
 }
 
 // Hover queries gopls at the mapped virtual Go line and returns a Hover if available.
-func (c *GoplsClient) Hover(gwanURI string, gwanLine, col int, vdoc *VirtualDoc) *Hover {
+func (c *GoplsClient) Hover(welsipURI string, welsipLine, col int, vdoc *VirtualDoc) *Hover {
 	if c == nil || vdoc == nil {
 		return nil
 	}
-	goLine := vdoc.MapGwanLineToGo(gwanLine)
+	goLine := vdoc.MapWelsipLineToGo(welsipLine)
 	resp, err := c.call("textDocument/hover", map[string]any{
-		"textDocument": map[string]any{"uri": gwanURI + ".virtual.go"},
+		"textDocument": map[string]any{"uri": welsipURI + ".virtual.go"},
 		"position":     Position{Line: goLine, Character: col},
 	})
 	if err != nil || resp.Result == nil {
