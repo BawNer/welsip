@@ -2,6 +2,12 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.9.0 — 2026-12-16
+- **Compile-Time Zero-Reflection JSON Decoder (`JSONScanner` + Pooled Body Reader)**: `welsipc` generates `DecodeJSON` / `UnmarshalJSONBytes` for `<entity>` and `<contract> input` structs paired with a `sync.Pool` body reader in `welsiprt.DecodeJSONWithLimit` / `DecodeJSONOptionalWithLimit`, eliminating `encoding/json.NewDecoder` reflection overhead on hot `POST`/`PUT`/`PATCH` routes.
+- **Compile-Time Static HTTP Router (`httpstd`)**: Generates a zero-allocation `switch`-based static HTTP router (exact routes, trailing `strings.CutPrefix` `{param}` fast path, stack `SplitPathSegments` multi-param matching, `HEAD` support, `405` + `Allow`, built-in `JSONFallback`, and compatible `cfg.Authorizer` `r.SetPathValue`) replacing per-request `http.ServeMux` routing overhead.
+- **Stateless `auth` Routes & Zero-Alloc Error Path**: Skips `RequestState` + `r.WithContext` on authenticated routes that do not access `ResponseMeta`, `After`, or `ClaimsFromCtx`; pre-encodes static `<errors>` JSON bytes in `NewDomainError` (`0 allocs/op` in `DefaultErrorWriter`); implements `errorEnvelope.AppendJSON` using pooled buffers; stack-allocates `Validate()` issue buffers (`_issBuf`); eliminates allocation in `NewValidationIssues`.
+- **Zero `reflect`, Conditional `BackgroundPool`, Pooled Writers & Syscall-Free `RequestID`**: Replaced `reflect` in `welsiprt.IsEmpty` with zero-reflection type/comparable checks (zero `reflect` imports across the entire runtime); instantiates `BackgroundPool` in `di.BuildApp` only when async features are used; pooled `accessLogRecorder`, `jsonFallbackWriter`, and metrics `statusRecorder`; switched `RequestIDMiddleware` to an atomic counter + startup random prefix (`0` syscalls per request).
+
 ## v1.8.0 — 2026-12-16
 - **Reusable Application Components (`components/**/*.wsp`)**: Added composable, transport-agnostic SFC components compiled to `ports.<Name>Component` interfaces (`ports/components.go`), auto-mocked (`mocks.Mock<Name>Component`), and wired in topological order in `di/wire_gen.go` with per-component `di.With<Name>Component(...)` test/runtime overrides.
 - **Strict Clean Architecture & DAG Verification**: `welsipc` forbids `<route>`/`<rpc>`/`<cron>`/`<subscribe>`, `@from(...)`, `<entity>`/`<errors>`/`<domain>`, and feature-injection inside `components/`, blocks direct `feature -> feature` injection, detects name collisions, and rejects circular component dependencies (`A -> B -> A`) at compile time.

@@ -12,8 +12,68 @@ type OrdersQuoteShippingInput struct {
 	ItemCount int    `json:"item_count"`
 }
 
+func (v *OrdersQuoteShippingInput) UnmarshalJSONBytes(data []byte) error {
+	sc := welsiprt.JSONScanner{Data: data}
+	if err := v.DecodeJSON(&sc); err != nil {
+		return err
+	}
+	return sc.Finish()
+}
+
+func (v *OrdersQuoteShippingInput) DecodeJSON(sc *welsiprt.JSONScanner) error {
+	_isNull, _err := sc.BeginObject()
+	if _err != nil || _isNull {
+		return _err
+	}
+	_first := true
+	for {
+		_key, _ok, _err := sc.NextKey(&_first)
+		if _err != nil || !_ok {
+			return _err
+		}
+		_matched := -1
+		switch string(_key) {
+		case "user_id":
+			_matched = 0
+		case "item_count":
+			_matched = 1
+		default:
+			switch {
+			case strings.EqualFold(string(_key), "user_id"):
+				_matched = 0
+			case strings.EqualFold(string(_key), "item_count"):
+				_matched = 1
+			default:
+				if _err := sc.SkipValue(); _err != nil {
+					return _err
+				}
+				continue
+			}
+		}
+		switch _matched {
+		case 0:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.UserID = _s
+			}
+		case 1:
+			if !sc.ConsumeNull() {
+				_n, _err := sc.ReadInt64()
+				if _err != nil {
+					return _err
+				}
+				v.ItemCount = int(_n)
+			}
+		}
+	}
+}
+
 func (in OrdersQuoteShippingInput) Validate() error {
-	var _issues []welsiprt.ValidationIssue
+	var _issBuf [2]welsiprt.ValidationIssue
+	_issues := _issBuf[:0]
 	if strings.TrimSpace(in.UserID) == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "required", Param: "", Message: "is required"})
 	}

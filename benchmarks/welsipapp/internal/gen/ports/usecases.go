@@ -17,8 +17,125 @@ type OrdersCreateInput struct {
 	Items  []domain.OrderItem `json:"items"`
 }
 
+func (v *OrdersCreateInput) UnmarshalJSONBytes(data []byte) error {
+	sc := welsiprt.JSONScanner{Data: data}
+	if err := v.DecodeJSON(&sc); err != nil {
+		return err
+	}
+	return sc.Finish()
+}
+
+func (v *OrdersCreateInput) DecodeJSON(sc *welsiprt.JSONScanner) error {
+	_isNull, _err := sc.BeginObject()
+	if _err != nil || _isNull {
+		return _err
+	}
+	_first := true
+	for {
+		_key, _ok, _err := sc.NextKey(&_first)
+		if _err != nil || !_ok {
+			return _err
+		}
+		_matched := -1
+		switch string(_key) {
+		case "user_id":
+			_matched = 0
+		case "email":
+			_matched = 1
+		case "coupon":
+			_matched = 2
+		case "status":
+			_matched = 3
+		case "items":
+			_matched = 4
+		default:
+			switch {
+			case strings.EqualFold(string(_key), "user_id"):
+				_matched = 0
+			case strings.EqualFold(string(_key), "email"):
+				_matched = 1
+			case strings.EqualFold(string(_key), "coupon"):
+				_matched = 2
+			case strings.EqualFold(string(_key), "status"):
+				_matched = 3
+			case strings.EqualFold(string(_key), "items"):
+				_matched = 4
+			default:
+				if _err := sc.SkipValue(); _err != nil {
+					return _err
+				}
+				continue
+			}
+		}
+		switch _matched {
+		case 0:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.UserID = _s
+			}
+		case 1:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.Email = _s
+			}
+		case 2:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.Coupon = _s
+			}
+		case 3:
+			if !sc.ConsumeNull() {
+				_s, _err := sc.ReadString()
+				if _err != nil {
+					return _err
+				}
+				v.Status = _s
+			}
+		case 4:
+			_anull, _err := sc.BeginArray()
+			if _err != nil {
+				return _err
+			}
+			if _anull {
+				v.Items = nil
+			} else if sc.PeekByte() == ']' {
+				sc.Pos++
+				v.Items = []domain.OrderItem{}
+			} else {
+				_arr := make([]domain.OrderItem, 0, 4)
+				_af := true
+				for {
+					_more, _err := sc.NextElem(&_af)
+					if _err != nil {
+						return _err
+					}
+					if !_more {
+						break
+					}
+					var _ev domain.OrderItem
+					if _err := _ev.DecodeJSON(sc); _err != nil {
+						return _err
+					}
+					_arr = append(_arr, _ev)
+				}
+				v.Items = _arr
+			}
+		}
+	}
+}
+
 func (in OrdersCreateInput) Validate() error {
-	var _issues []welsiprt.ValidationIssue
+	var _issBuf [5]welsiprt.ValidationIssue
+	_issues := _issBuf[:0]
 	if _s := strings.TrimSpace(in.UserID); _s == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "user_id", Rule: "required", Param: "", Message: "is required"})
 	} else if _n := utf8.RuneCountInString(_s); _n < 3 {
@@ -75,7 +192,8 @@ type OrdersGetInput struct {
 }
 
 func (in OrdersGetInput) Validate() error {
-	var _issues []welsiprt.ValidationIssue
+	var _issBuf [1]welsiprt.ValidationIssue
+	_issues := _issBuf[:0]
 	if strings.TrimSpace(in.ID) == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "id", Rule: "required", Param: "", Message: "is required"})
 	}
@@ -109,7 +227,8 @@ type OrdersGetAuthInput struct {
 }
 
 func (in OrdersGetAuthInput) Validate() error {
-	var _issues []welsiprt.ValidationIssue
+	var _issBuf [1]welsiprt.ValidationIssue
+	_issues := _issBuf[:0]
 	if strings.TrimSpace(in.ID) == "" {
 		_issues = append(_issues, welsiprt.ValidationIssue{Field: "id", Rule: "required", Param: "", Message: "is required"})
 	}

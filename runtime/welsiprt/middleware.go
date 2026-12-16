@@ -3,14 +3,39 @@ package welsiprt
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
+	"encoding/binary"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"runtime/debug"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
+
+var (
+	reqIDPrefix [8]byte
+	reqIDSeq    atomic.Uint64
+)
+
+func init() {
+	if _, err := rand.Read(reqIDPrefix[:]); err != nil {
+		binary.BigEndian.PutUint64(reqIDPrefix[:], uint64(time.Now().UnixNano()))
+	}
+}
+
+func nextRequestID() string {
+	var raw [16]byte
+	copy(raw[:8], reqIDPrefix[:])
+	binary.BigEndian.PutUint64(raw[8:], reqIDSeq.Add(1))
+	var out [32]byte
+	for i, b := range raw {
+		out[i*2] = hexDigits[b>>4]
+		out[i*2+1] = hexDigits[b&0xF]
+	}
+	return string(out[:])
+}
 
 type requestIDCtxKey struct{}
 
@@ -22,14 +47,12 @@ func RequestIDFromCtx(ctx context.Context) string {
 	return ""
 }
 
-// RequestIDMiddleware preserves an incoming X-Request-ID header or generates a 16-byte random hex ID.
+// RequestIDMiddleware preserves an incoming X-Request-ID header or generates a unique 32-char hex ID without syscalls.
 func RequestIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rid := strings.TrimSpace(r.Header.Get("X-Request-ID"))
 		if rid == "" {
-			var b [16]byte
-			_, _ = rand.Read(b[:])
-			rid = hex.EncodeToString(b[:])
+			rid = nextRequestID()
 		}
 		w.Header().Set("X-Request-ID", rid)
 		ctx := context.WithValue(r.Context(), requestIDCtxKey{}, rid)
@@ -93,11 +116,23 @@ func (a *accessLogRecorder) Unwrap() http.ResponseWriter {
 	return a.ResponseWriter
 }
 
+var accessLogPool = sync.Pool{
+	New: func() any {
+		return &accessLogRecorder{}
+	},
+}
+
 // AccessLogMiddleware logs completed HTTP requests with method, path, status, duration_ms, and request_id.
 func AccessLogMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &accessLogRecorder{ResponseWriter: w, status: http.StatusOK}
+		rec := accessLogPool.Get().(*accessLogRecorder)
+		rec.ResponseWriter = w
+		rec.status = http.StatusOK
+		defer func() {
+			rec.ResponseWriter = nil
+			accessLogPool.Put(rec)
+		}()
 		next.ServeHTTP(rec, r)
 		slog.Info("http.access",
 			"method", r.Method,

@@ -10,9 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"reflect"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // DefaultMaxBodyBytes is the default 4 MiB limit applied by DecodeJSON and DecodeJSONOptional.
@@ -93,15 +94,17 @@ func NewValidationIssues(issues []ValidationIssue) *ValidationError {
 	cpIssues := make([]ValidationIssue, len(issues))
 	copy(cpIssues, issues)
 	fields := make(map[string]string, len(issues))
-	keys := make([]string, 0, len(issues))
+	first := ""
+	hasFirst := false
 	for _, iss := range issues {
 		if _, exists := fields[iss.Field]; !exists {
 			fields[iss.Field] = iss.Message
-			keys = append(keys, iss.Field)
+			if !hasFirst || iss.Field < first {
+				first = iss.Field
+				hasFirst = true
+			}
 		}
 	}
-	sort.Strings(keys)
-	first := keys[0]
 	return &ValidationError{
 		Field:   first,
 		Message: fields[first],
@@ -234,6 +237,43 @@ type errorEnvelope struct {
 	Message string            `json:"message"`
 }
 
+func (e errorEnvelope) AppendJSON(dst []byte) []byte {
+	dst = append(dst, `{"error":`...)
+	dst = AppendJSONString(dst, e.Error)
+	if e.Code != "" {
+		dst = append(dst, `,"code":`...)
+		dst = AppendJSONString(dst, e.Code)
+	}
+	if e.Field != "" {
+		dst = append(dst, `,"field":`...)
+		dst = AppendJSONString(dst, e.Field)
+	}
+	if len(e.Fields) > 0 {
+		dst = append(dst, `,"fields":{`...)
+		var stackKeys [16]string
+		keys := stackKeys[:0]
+		if len(e.Fields) > len(stackKeys) {
+			keys = make([]string, 0, len(e.Fields))
+		}
+		for k := range e.Fields {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for i, k := range keys {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			dst = AppendJSONString(dst, k)
+			dst = append(dst, ':')
+			dst = AppendJSONString(dst, e.Fields[k])
+		}
+		dst = append(dst, '}')
+	}
+	dst = append(dst, `,"message":`...)
+	dst = AppendJSONString(dst, e.Message)
+	return append(dst, '}')
+}
+
 // WriteJSON serializes v as JSON with the given HTTP status code, using zero-reflection
 // JSONAppender + pooled byte buffers when implemented by v.
 func WriteJSON(w http.ResponseWriter, status int, v any) {
@@ -256,6 +296,35 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 
 // DefaultErrorWriter maps DomainError / ValidationError / generic errors to a JSON HTTP response.
 func DefaultErrorWriter(w http.ResponseWriter, _ *http.Request, err error) {
+	if de, ok := err.(*DomainError); ok {
+		status := de.HTTPStatus
+		if status <= 0 {
+			status = http.StatusBadRequest
+		}
+		if len(de.preencoded) > 0 && len(de.Fields) == 0 {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(status)
+			_, _ = w.Write(de.preencoded)
+			return
+		}
+		WriteJSON(w, status, errorEnvelope{
+			Error:   http.StatusText(status),
+			Code:    de.Code,
+			Fields:  de.Fields,
+			Message: de.Message,
+		})
+		return
+	}
+	if ve, ok := err.(*ValidationError); ok {
+		WriteJSON(w, http.StatusBadRequest, errorEnvelope{
+			Error:   http.StatusText(http.StatusBadRequest),
+			Code:    "VALIDATION_ERROR",
+			Field:   ve.Field,
+			Fields:  ve.Fields,
+			Message: ve.Message,
+		})
+		return
+	}
 	status := HTTPStatusOf(err)
 	resp := errorEnvelope{
 		Error:   http.StatusText(status),
@@ -301,10 +370,24 @@ func DecodeJSON(r *http.Request, dst any) error {
 }
 
 // DecodeJSONWithLimit decodes a JSON request body into dst enforcing maxBytes (defaults to DefaultMaxBodyBytes if <= 0)
-// via http.MaxBytesReader so oversized payloads return ErrBodyTooLarge (HTTP 413).
+// via pooled zero-reflection decoding when supported by dst, or http.MaxBytesReader + encoding/json otherwise.
 func DecodeJSONWithLimit(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) error {
 	if r.Body == nil {
 		return ErrInvalidJSON.WithMessage("request body is required")
+	}
+	if u, ok := dst.(JSONBytesUnmarshaler); ok {
+		bp, buf, err := readBodyPooled(r, maxBytes)
+		if err != nil {
+			return err
+		}
+		defer releaseJSONDecBuf(bp)
+		if isAllJSONWS(buf) {
+			return ErrInvalidJSON.WithMessage("invalid JSON: EOF")
+		}
+		if err := u.UnmarshalJSONBytes(buf); err != nil {
+			return ErrInvalidJSON.WithMessage("invalid JSON: " + err.Error())
+		}
+		return nil
 	}
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBodyBytes
@@ -327,9 +410,23 @@ func DecodeJSONOptional(r *http.Request, dst any) error {
 	return DecodeJSONOptionalWithLimit(nil, r, dst, DefaultMaxBodyBytes)
 }
 
-// DecodeJSONOptionalWithLimit decodes an optional JSON request body enforcing maxBytes via http.MaxBytesReader.
+// DecodeJSONOptionalWithLimit decodes an optional JSON request body enforcing maxBytes.
 func DecodeJSONOptionalWithLimit(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) error {
 	if r.Body == nil || r.Body == http.NoBody {
+		return nil
+	}
+	if u, ok := dst.(JSONBytesUnmarshaler); ok {
+		bp, buf, err := readBodyPooled(r, maxBytes)
+		if err != nil {
+			return err
+		}
+		defer releaseJSONDecBuf(bp)
+		if isAllJSONWS(buf) {
+			return nil
+		}
+		if err := u.UnmarshalJSONBytes(buf); err != nil {
+			return ErrInvalidJSON.WithMessage("invalid JSON: " + err.Error())
+		}
 		return nil
 	}
 	if maxBytes <= 0 {
@@ -434,13 +531,52 @@ func UnmarshalTextPtr[T any](dst **T, raw string) error {
 	return nil
 }
 
-// IsEmpty reports whether v is considered empty/zero (used for generated required validation on custom types).
+// IsEmpty reports whether v is considered empty/zero without using reflection.
 func IsEmpty[T any](v T) bool {
 	if z, ok := any(v).(interface{ IsZero() bool }); ok {
 		return z.IsZero()
 	}
-	rv := reflect.ValueOf(v)
-	return !rv.IsValid() || rv.IsZero()
+	return isEqualZeroSafe(v)
+}
+
+func isEqualZeroSafe[T any](v T) (empty bool) {
+	defer func() {
+		if recover() != nil {
+			empty = false
+		}
+	}()
+	var zero T
+	return any(v) == any(zero)
+}
+
+// SplitPathSegments splits a clean URL path into dst without heap allocations,
+// returning the number of non-empty segments (or len(dst)+1 if the path has more segments than cap(dst)).
+func SplitPathSegments(p string, dst []string) int {
+	n := 0
+	i := 0
+	for i < len(p) {
+		for i < len(p) && p[i] == '/' {
+			i++
+		}
+		if i >= len(p) {
+			break
+		}
+		start := i
+		for i < len(p) && p[i] != '/' {
+			i++
+		}
+		if n < len(dst) {
+			dst[n] = p[start:i]
+		}
+		n++
+	}
+	return n
+}
+
+var jsonFallbackPool = sync.Pool{
+	New: func() any {
+		return &jsonFallbackWriter{}
+	},
 }
 
 // JSONFallbackMiddleware intercepts plain-text 404/405 responses (e.g. from http.ServeMux)
@@ -451,7 +587,18 @@ func JSONFallbackMiddleware(errWriter ErrorWriter) func(http.Handler) http.Handl
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			fw := &jsonFallbackWriter{w: w, r: r, errWriter: errWriter}
+			fw := jsonFallbackPool.Get().(*jsonFallbackWriter)
+			fw.w = w
+			fw.r = r
+			fw.errWriter = errWriter
+			fw.suppressed = false
+			defer func() {
+				fw.w = nil
+				fw.r = nil
+				fw.errWriter = nil
+				fw.suppressed = false
+				jsonFallbackPool.Put(fw)
+			}()
 			next.ServeHTTP(fw, r)
 		})
 	}

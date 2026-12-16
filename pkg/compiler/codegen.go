@@ -115,16 +115,36 @@ func emitDomainFile(df ir.DomainFile, desugaredCode string, explicitImports []st
 		}
 	}
 	var entAppends []string
+	var entDecodes []string
 	needsRuntime := len(df.Errors) > 0
+	needsStrings := false
+	needsEncodingJSON := false
 	for _, ent := range df.Entities {
 		appCode, usesRT := emitAppendJSONMethod(ent.Name, ent.Fields, entitySet, true)
 		entAppends = append(entAppends, appCode)
 		if usesRT {
 			needsRuntime = true
 		}
+		decCode, decRT, decStr, decJSON := emitDecodeJSONMethod(ent.Name, ent.Fields, entitySet, true)
+		entDecodes = append(entDecodes, decCode)
+		if decRT {
+			needsRuntime = true
+		}
+		if decStr {
+			needsStrings = true
+		}
+		if decJSON {
+			needsEncodingJSON = true
+		}
 	}
 	if needsRuntime {
 		impSet["github.com/BawNer/welsip/runtime/welsiprt"] = struct{}{}
+	}
+	if needsStrings {
+		impSet["strings"] = struct{}{}
+	}
+	if needsEncodingJSON {
+		impSet["encoding/json"] = struct{}{}
 	}
 	detectStdImports(desugaredCode, impSet)
 
@@ -142,6 +162,9 @@ func emitDomainFile(df ir.DomainFile, desugaredCode string, explicitImports []st
 		b.WriteString("}\n\n")
 		if entAppends[i] != "" {
 			b.WriteString(entAppends[i])
+		}
+		if entDecodes[i] != "" {
+			b.WriteString(entDecodes[i])
 		}
 	}
 
@@ -200,7 +223,9 @@ func emitContractPorts(proj *ir.Project, items []ir.Feature, entitySet map[strin
 	needsStrings := false
 	needsUTF8 := false
 	needsRuntime := false
+	needsEncodingJSON := false
 	hasDomainRef := false
+	inDecodes := make([]string, len(items))
 	outAppends := make([]string, len(items))
 
 	for i, f := range items {
@@ -231,6 +256,17 @@ func emitContractPorts(proj *ir.Project, items []ir.Feature, entitySet map[strin
 			if usesRuneLen {
 				needsUTF8 = true
 			}
+		}
+		decCode, decRT, decStr, decJSON := emitDecodeJSONMethod(f.Name+"Input", f.Contract.Input, entitySet, false)
+		inDecodes[i] = decCode
+		if decRT {
+			needsRuntime = true
+		}
+		if decStr {
+			needsStrings = true
+		}
+		if decJSON {
+			needsEncodingJSON = true
 		}
 		for _, fld := range f.Contract.Output {
 			if strings.Contains(fld.Type, "domain.") {
@@ -264,6 +300,9 @@ func emitContractPorts(proj *ir.Project, items []ir.Feature, entitySet map[strin
 	if needsUTF8 {
 		impSet["unicode/utf8"] = struct{}{}
 	}
+	if needsEncodingJSON {
+		impSet["encoding/json"] = struct{}{}
+	}
 	if hasDomainRef {
 		impSet[path.Join(proj.ModulePath, proj.OutDir, "domain")] = struct{}{}
 	}
@@ -285,6 +324,9 @@ func emitContractPorts(proj *ir.Project, items []ir.Feature, entitySet map[strin
 			}
 		}
 		b.WriteString("}\n\n")
+		if inDecodes[i] != "" {
+			b.WriteString(inDecodes[i])
+		}
 
 		var normBuf strings.Builder
 		if f.Contract != nil {
@@ -301,14 +343,19 @@ func emitContractPorts(proj *ir.Project, items []ir.Feature, entitySet map[strin
 		// Zero-reflection Validate() collecting structured invalid field issues
 		b.WriteString(fmt.Sprintf("func (in %s) Validate() error {\n", inName))
 		var valChecks strings.Builder
+		valFields := 0
 		if f.Contract != nil {
 			for _, fld := range f.Contract.Input {
 				valCode, _, _ := emitFieldValidation(fld)
-				valChecks.WriteString(valCode)
+				if valCode != "" {
+					valFields++
+					valChecks.WriteString(valCode)
+				}
 			}
 		}
 		if valChecks.Len() > 0 {
-			b.WriteString("\tvar _issues []welsiprt.ValidationIssue\n")
+			b.WriteString(fmt.Sprintf("\tvar _issBuf [%d]welsiprt.ValidationIssue\n", valFields))
+			b.WriteString("\t_issues := _issBuf[:0]\n")
 			b.WriteString(valChecks.String())
 			b.WriteString("\tif len(_issues) > 0 {\n")
 			b.WriteString("\t\treturn welsiprt.NewValidationIssues(_issues)\n")
@@ -449,6 +496,164 @@ func emitAppendFieldStmt(valExpr, typ string, entitySet map[string]bool, inDomai
 	}
 
 	return fmt.Sprintf("\tdst = welsiprt.AppendJSONAny(dst, %s)\n", valExpr), true
+}
+
+func emitDecodeJSONMethod(structName string, fields []ir.Field, entitySet map[string]bool, inDomainPkg bool) (code string, usesRuntime, usesStrings, usesEncodingJSON bool) {
+	type decField struct {
+		goName   string
+		jsonName string
+		typ      string
+	}
+	var active []decField
+	for _, fld := range fields {
+		tag := fld.EffectiveJSONTag()
+		if tag == "-" {
+			continue
+		}
+		jsonName, opts, _ := strings.Cut(tag, ",")
+		if strings.Contains(","+opts+",", ",string,") {
+			// json:",string" encoding option falls back to stdlib encoding/json.
+			return "", false, false, false
+		}
+		if jsonName == "" {
+			jsonName = fld.JSONName
+		}
+		active = append(active, decField{
+			goName:   fld.Name,
+			jsonName: jsonName,
+			typ:      strings.TrimSpace(fld.Type),
+		})
+	}
+	if len(active) == 0 {
+		return "", false, false, false
+	}
+
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("func (v *%s) UnmarshalJSONBytes(data []byte) error {\n", structName))
+	b.WriteString("\tsc := welsiprt.JSONScanner{Data: data}\n")
+	b.WriteString("\tif err := v.DecodeJSON(&sc); err != nil {\n")
+	b.WriteString("\t\treturn err\n")
+	b.WriteString("\t}\n")
+	b.WriteString("\treturn sc.Finish()\n")
+	b.WriteString("}\n\n")
+
+	b.WriteString(fmt.Sprintf("func (v *%s) DecodeJSON(sc *welsiprt.JSONScanner) error {\n", structName))
+	b.WriteString("\t_isNull, _err := sc.BeginObject()\n")
+	b.WriteString("\tif _err != nil || _isNull {\n")
+	b.WriteString("\t\treturn _err\n")
+	b.WriteString("\t}\n")
+	b.WriteString("\t_first := true\n")
+	b.WriteString("\tfor {\n")
+	b.WriteString("\t\t_key, _ok, _err := sc.NextKey(&_first)\n")
+	b.WriteString("\t\tif _err != nil || !_ok {\n")
+	b.WriteString("\t\t\treturn _err\n")
+	b.WriteString("\t\t}\n")
+	b.WriteString("\t\t_matched := -1\n")
+	b.WriteString("\t\tswitch string(_key) {\n")
+	for i, fld := range active {
+		b.WriteString(fmt.Sprintf("\t\tcase %q:\n\t\t\t_matched = %d\n", fld.jsonName, i))
+	}
+	b.WriteString("\t\tdefault:\n")
+	b.WriteString("\t\t\tswitch {\n")
+	for i, fld := range active {
+		b.WriteString(fmt.Sprintf("\t\t\tcase strings.EqualFold(string(_key), %q):\n\t\t\t\t_matched = %d\n", fld.jsonName, i))
+	}
+	b.WriteString("\t\t\tdefault:\n")
+	b.WriteString("\t\t\t\tif _err := sc.SkipValue(); _err != nil {\n")
+	b.WriteString("\t\t\t\t\treturn _err\n")
+	b.WriteString("\t\t\t\t}\n")
+	b.WriteString("\t\t\t\tcontinue\n")
+	b.WriteString("\t\t\t}\n")
+	b.WriteString("\t\t}\n")
+	b.WriteString("\t\tswitch _matched {\n")
+	for i, fld := range active {
+		stmt, encJSON := emitDecodeFieldStmt("v."+fld.goName, fld.typ, entitySet, inDomainPkg)
+		if encJSON {
+			usesEncodingJSON = true
+		}
+		b.WriteString(fmt.Sprintf("\t\tcase %d:\n", i))
+		b.WriteString(stmt)
+	}
+	b.WriteString("\t\t}\n")
+	b.WriteString("\t}\n")
+	b.WriteString("}\n\n")
+
+	return b.String(), true, true, usesEncodingJSON
+}
+
+func emitDecodeFieldStmt(targetExpr, typ string, entitySet map[string]bool, inDomainPkg bool) (stmt string, usesEncJSON bool) {
+	isKnownEntity := func(t string) bool {
+		if len(entitySet) == 0 {
+			return false
+		}
+		if inDomainPkg {
+			return entitySet[t]
+		}
+		if rest, ok := strings.CutPrefix(t, "domain."); ok {
+			return entitySet[rest]
+		}
+		return false
+	}
+
+	switch typ {
+	case "string":
+		return fmt.Sprintf("\t\t\tif !sc.ConsumeNull() {\n\t\t\t\t_s, _err := sc.ReadString()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = _s\n\t\t\t}\n", targetExpr), false
+	case "*string":
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = nil\n\t\t\t} else {\n\t\t\t\t_s, _err := sc.ReadString()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = &_s\n\t\t\t}\n", targetExpr, targetExpr), false
+	case "int64":
+		return fmt.Sprintf("\t\t\tif !sc.ConsumeNull() {\n\t\t\t\t_n, _err := sc.ReadInt64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = _n\n\t\t\t}\n", targetExpr), false
+	case "int", "int32", "int16", "int8":
+		return fmt.Sprintf("\t\t\tif !sc.ConsumeNull() {\n\t\t\t\t_n, _err := sc.ReadInt64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = %s(_n)\n\t\t\t}\n", targetExpr, typ), false
+	case "*int64":
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = nil\n\t\t\t} else {\n\t\t\t\t_n, _err := sc.ReadInt64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = &_n\n\t\t\t}\n", targetExpr, targetExpr), false
+	case "*int":
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = nil\n\t\t\t} else {\n\t\t\t\t_n, _err := sc.ReadInt64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t_iv := int(_n)\n\t\t\t\t%s = &_iv\n\t\t\t}\n", targetExpr, targetExpr), false
+	case "uint64":
+		return fmt.Sprintf("\t\t\tif !sc.ConsumeNull() {\n\t\t\t\t_u, _err := sc.ReadUint64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = _u\n\t\t\t}\n", targetExpr), false
+	case "uint", "uint32", "uint16", "uint8":
+		return fmt.Sprintf("\t\t\tif !sc.ConsumeNull() {\n\t\t\t\t_u, _err := sc.ReadUint64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = %s(_u)\n\t\t\t}\n", targetExpr, typ), false
+	case "float64":
+		return fmt.Sprintf("\t\t\tif !sc.ConsumeNull() {\n\t\t\t\t_f, _err := sc.ReadFloat64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = _f\n\t\t\t}\n", targetExpr), false
+	case "float32":
+		return fmt.Sprintf("\t\t\tif !sc.ConsumeNull() {\n\t\t\t\t_f, _err := sc.ReadFloat64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = float32(_f)\n\t\t\t}\n", targetExpr), false
+	case "bool":
+		return fmt.Sprintf("\t\t\tif !sc.ConsumeNull() {\n\t\t\t\t_bv, _err := sc.ReadBool()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = _bv\n\t\t\t}\n", targetExpr), false
+	case "*bool":
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = nil\n\t\t\t} else {\n\t\t\t\t_bv, _err := sc.ReadBool()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = &_bv\n\t\t\t}\n", targetExpr, targetExpr), false
+	case "welsiprt.Nullable[string]":
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = welsiprt.Null[string]()\n\t\t\t} else {\n\t\t\t\t_s, _err := sc.ReadString()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = welsiprt.Some(_s)\n\t\t\t}\n", targetExpr, targetExpr), false
+	case "welsiprt.Nullable[int]":
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = welsiprt.Null[int]()\n\t\t\t} else {\n\t\t\t\t_n, _err := sc.ReadInt64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = welsiprt.Some(int(_n))\n\t\t\t}\n", targetExpr, targetExpr), false
+	case "welsiprt.Nullable[int64]":
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = welsiprt.Null[int64]()\n\t\t\t} else {\n\t\t\t\t_n, _err := sc.ReadInt64()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = welsiprt.Some(_n)\n\t\t\t}\n", targetExpr, targetExpr), false
+	case "welsiprt.Nullable[bool]":
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = welsiprt.Null[bool]()\n\t\t\t} else {\n\t\t\t\t_bv, _err := sc.ReadBool()\n\t\t\t\tif _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = welsiprt.Some(_bv)\n\t\t\t}\n", targetExpr, targetExpr), false
+	case "[]string":
+		return fmt.Sprintf("\t\t\t_anull, _err := sc.BeginArray()\n\t\t\tif _err != nil {\n\t\t\t\treturn _err\n\t\t\t}\n\t\t\tif _anull {\n\t\t\t\t%s = nil\n\t\t\t} else if sc.PeekByte() == ']' {\n\t\t\t\tsc.Pos++\n\t\t\t\t%s = []string{}\n\t\t\t} else {\n\t\t\t\t_arr := make([]string, 0, 4)\n\t\t\t\t_af := true\n\t\t\t\tfor {\n\t\t\t\t\t_more, _err := sc.NextElem(&_af)\n\t\t\t\t\tif _err != nil {\n\t\t\t\t\t\treturn _err\n\t\t\t\t\t}\n\t\t\t\t\tif !_more {\n\t\t\t\t\t\tbreak\n\t\t\t\t\t}\n\t\t\t\t\t_el, _err := sc.ReadString()\n\t\t\t\t\tif _err != nil {\n\t\t\t\t\t\treturn _err\n\t\t\t\t\t}\n\t\t\t\t\t_arr = append(_arr, _el)\n\t\t\t\t}\n\t\t\t\t%s = _arr\n\t\t\t}\n", targetExpr, targetExpr, targetExpr), false
+	case "[]int", "[]int64":
+		conv := "_el"
+		if typ == "[]int" {
+			conv = "int(_el)"
+		}
+		return fmt.Sprintf("\t\t\t_anull, _err := sc.BeginArray()\n\t\t\tif _err != nil {\n\t\t\t\treturn _err\n\t\t\t}\n\t\t\tif _anull {\n\t\t\t\t%s = nil\n\t\t\t} else if sc.PeekByte() == ']' {\n\t\t\t\tsc.Pos++\n\t\t\t\t%s = %s{}\n\t\t\t} else {\n\t\t\t\t_arr := make(%s, 0, 4)\n\t\t\t\t_af := true\n\t\t\t\tfor {\n\t\t\t\t\t_more, _err := sc.NextElem(&_af)\n\t\t\t\t\tif _err != nil {\n\t\t\t\t\t\treturn _err\n\t\t\t\t\t}\n\t\t\t\t\tif !_more {\n\t\t\t\t\t\tbreak\n\t\t\t\t\t}\n\t\t\t\t\t_el, _err := sc.ReadInt64()\n\t\t\t\t\tif _err != nil {\n\t\t\t\t\t\treturn _err\n\t\t\t\t\t}\n\t\t\t\t\t_arr = append(_arr, %s)\n\t\t\t\t}\n\t\t\t\t%s = _arr\n\t\t\t}\n", targetExpr, targetExpr, typ, typ, conv, targetExpr), false
+	}
+
+	if isKnownEntity(typ) {
+		return fmt.Sprintf("\t\t\tif _err := %s.DecodeJSON(sc); _err != nil {\n\t\t\t\treturn _err\n\t\t\t}\n", targetExpr), false
+	}
+	if elem, ok := strings.CutPrefix(typ, "*"); ok && isKnownEntity(elem) {
+		return fmt.Sprintf("\t\t\tif sc.ConsumeNull() {\n\t\t\t\t%s = nil\n\t\t\t} else {\n\t\t\t\tvar _ev %s\n\t\t\t\tif _err := _ev.DecodeJSON(sc); _err != nil {\n\t\t\t\t\treturn _err\n\t\t\t\t}\n\t\t\t\t%s = &_ev\n\t\t\t}\n", targetExpr, elem, targetExpr), false
+	}
+	if elem, ok := strings.CutPrefix(typ, "[]"); ok {
+		if isKnownEntity(elem) {
+			return fmt.Sprintf("\t\t\t_anull, _err := sc.BeginArray()\n\t\t\tif _err != nil {\n\t\t\t\treturn _err\n\t\t\t}\n\t\t\tif _anull {\n\t\t\t\t%s = nil\n\t\t\t} else if sc.PeekByte() == ']' {\n\t\t\t\tsc.Pos++\n\t\t\t\t%s = []%s{}\n\t\t\t} else {\n\t\t\t\t_arr := make([]%s, 0, 4)\n\t\t\t\t_af := true\n\t\t\t\tfor {\n\t\t\t\t\t_more, _err := sc.NextElem(&_af)\n\t\t\t\t\tif _err != nil {\n\t\t\t\t\t\treturn _err\n\t\t\t\t\t}\n\t\t\t\t\tif !_more {\n\t\t\t\t\t\tbreak\n\t\t\t\t\t}\n\t\t\t\t\tvar _ev %s\n\t\t\t\t\tif _err := _ev.DecodeJSON(sc); _err != nil {\n\t\t\t\t\t\treturn _err\n\t\t\t\t\t}\n\t\t\t\t\t_arr = append(_arr, _ev)\n\t\t\t\t}\n\t\t\t\t%s = _arr\n\t\t\t}\n", targetExpr, targetExpr, elem, elem, elem, targetExpr), false
+		}
+		if innerPtr, okP := strings.CutPrefix(elem, "*"); okP && isKnownEntity(innerPtr) {
+			return fmt.Sprintf("\t\t\t_anull, _err := sc.BeginArray()\n\t\t\tif _err != nil {\n\t\t\t\treturn _err\n\t\t\t}\n\t\t\tif _anull {\n\t\t\t\t%s = nil\n\t\t\t} else if sc.PeekByte() == ']' {\n\t\t\t\tsc.Pos++\n\t\t\t\t%s = []*%s{}\n\t\t\t} else {\n\t\t\t\t_arr := make([]*%s, 0, 4)\n\t\t\t\t_af := true\n\t\t\t\tfor {\n\t\t\t\t\t_more, _err := sc.NextElem(&_af)\n\t\t\t\t\tif _err != nil {\n\t\t\t\t\t\treturn _err\n\t\t\t\t\t}\n\t\t\t\t\tif !_more {\n\t\t\t\t\t\tbreak\n\t\t\t\t\t}\n\t\t\t\t\tif sc.ConsumeNull() {\n\t\t\t\t\t\t_arr = append(_arr, nil)\n\t\t\t\t\t} else {\n\t\t\t\t\t\t_ev := new(%s)\n\t\t\t\t\t\tif _err := _ev.DecodeJSON(sc); _err != nil {\n\t\t\t\t\t\t\treturn _err\n\t\t\t\t\t\t}\n\t\t\t\t\t\t_arr = append(_arr, _ev)\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t%s = _arr\n\t\t\t}\n", targetExpr, targetExpr, innerPtr, innerPtr, innerPtr, targetExpr), false
+		}
+	}
+
+	return fmt.Sprintf("\t\t\t_raw, _err := sc.ReadRawValue()\n\t\t\tif _err != nil {\n\t\t\t\treturn _err\n\t\t\t}\n\t\t\tif _err := json.Unmarshal(_raw, &%s); _err != nil {\n\t\t\t\treturn _err\n\t\t\t}\n", targetExpr), true
 }
 
 func emitFieldNormalization(fld ir.Field) string {
@@ -658,7 +863,7 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 					addBranch(fmt.Sprintf("!in.%s.Valid", fld.Name), "required", "", msg)
 				case strings.HasPrefix(fld.Type, "*"):
 					addBranch(fmt.Sprintf("in.%s == nil", fld.Name), "required", "", msg)
-				case strings.HasPrefix(fld.Type, "[]"):
+				case strings.HasPrefix(fld.Type, "[]") || strings.HasPrefix(fld.Type, "map["):
 					addBranch(fmt.Sprintf("len(in.%s) == 0", fld.Name), "required", "", msg)
 				case fld.Type == "int" || fld.Type == "int64" || fld.Type == "float64":
 					addBranch(fmt.Sprintf("in.%s == 0", fld.Name), "required", "", msg)
@@ -697,7 +902,7 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 						msg = fmt.Sprintf("length must be at least %d", n)
 					}
 					addBranch(fmt.Sprintf("in.%s.Valid && utf8.RuneCountInString(strings.TrimSpace(in.%s.Value)) < %d", fld.Name, fld.Name, n), "min", vr.Param, msg)
-				case strings.HasPrefix(fld.Type, "[]"):
+				case strings.HasPrefix(fld.Type, "[]") || strings.HasPrefix(fld.Type, "map["):
 					if msg == "" {
 						msg = fmt.Sprintf("must contain at least %d item(s)", n)
 					}
@@ -727,7 +932,7 @@ func emitFieldValidation(fld ir.Field) (code string, usesStrings bool, usesUTF8 
 						msg = fmt.Sprintf("length must be at most %d", n)
 					}
 					addBranch(fmt.Sprintf("in.%s.Valid && utf8.RuneCountInString(strings.TrimSpace(in.%s.Value)) > %d", fld.Name, fld.Name, n), "max", vr.Param, msg)
-				case strings.HasPrefix(fld.Type, "[]"):
+				case strings.HasPrefix(fld.Type, "[]") || strings.HasPrefix(fld.Type, "map["):
 					if msg == "" {
 						msg = fmt.Sprintf("must contain at most %d item(s)", n)
 					}
@@ -1289,6 +1494,7 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 	needsAuth := false
 	needsCron := false
 	hasSubs := false
+	needsBGPool := false
 	for _, m := range mounts {
 		if m.NeedsAuth {
 			needsAuth = true
@@ -1302,7 +1508,13 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 				needsTx = true
 			case "cache":
 				needsCache = true
+				if _, _, swr := parseCacheArg(d.Arg); swr != "" {
+					needsBGPool = true
+				}
 			}
+		}
+		if strings.Contains(u.DesugaredUC, "welsiprt.After(") || strings.Contains(u.DesugaredUC, "welsiprt.BackgroundPoolFromCtx(") {
+			needsBGPool = true
 		}
 		for _, dep := range u.Injects {
 			switch dep.Type {
@@ -1327,6 +1539,9 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 		if f.Subscribe != nil {
 			needsBus = true
 			hasSubs = true
+			if f.Subscribe.Async {
+				needsBGPool = true
+			}
 		}
 		if f.Cron != nil {
 			needsCron = true
@@ -1655,10 +1870,13 @@ func BuildApp(opts ...AppOption) *App {
 		}
 	}
 	bgPool := cfg.backgroundPool
-	if bgPool == nil {
+`)
+	if needsBGPool {
+		b.WriteString(`	if bgPool == nil {
 		bgPool = welsiprt.NewBackgroundPool(welsiprt.BackgroundPoolConfig{})
 	}
 `)
+	}
 
 	for _, e := range orderedProviders {
 		b.WriteString(fmt.Sprintf("\tvar %s %s\n", e.VarName, e.PortType))
@@ -1924,8 +2142,10 @@ func BuildApp(opts ...AppOption) *App {
 					firstErr = err
 				}
 			}
-			if err := bgPool.Shutdown(ctx); err != nil && firstErr == nil {
-				firstErr = err
+			if bgPool != nil {
+				if err := bgPool.Shutdown(ctx); err != nil && firstErr == nil {
+					firstErr = err
+				}
 			}
 			return firstErr
 		},

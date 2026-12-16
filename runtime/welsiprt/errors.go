@@ -18,6 +18,7 @@ type DomainError struct {
 	Message    string            `json:"message"`
 	Fields     map[string]string `json:"fields,omitempty"`
 	HTTPStatus int               `json:"-"`
+	preencoded []byte
 }
 
 // NewDomainError constructs a DomainError.
@@ -25,11 +26,18 @@ func NewDomainError(code, msg string, httpStatus int) *DomainError {
 	if httpStatus == 0 {
 		httpStatus = http.StatusBadRequest
 	}
-	return &DomainError{
+	de := &DomainError{
 		Code:       code,
 		Message:    msg,
 		HTTPStatus: httpStatus,
 	}
+	env := errorEnvelope{
+		Error:   http.StatusText(httpStatus),
+		Code:    code,
+		Message: msg,
+	}
+	de.preencoded = append(env.AppendJSON(make([]byte, 0, 96)), '\n')
+	return de
 }
 
 func (e *DomainError) clone() *DomainError {
@@ -37,6 +45,7 @@ func (e *DomainError) clone() *DomainError {
 		return &DomainError{HTTPStatus: http.StatusBadRequest}
 	}
 	cp := *e
+	cp.preencoded = nil
 	if len(e.Fields) > 0 {
 		cp.Fields = make(map[string]string, len(e.Fields))
 		for k, v := range e.Fields {
