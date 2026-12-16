@@ -1,7 +1,7 @@
-.gwan/
+/.gwan/
 .DS_Store
 *.test
 *.out
-gwan
-orders-server
+/gwan
+/orders-server
 examples/orders/server
