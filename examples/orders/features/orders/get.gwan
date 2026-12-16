@@ -16,7 +16,7 @@
   @cache(ttl="30s", key="in.ID")
   @trace("orders.get")
   async func Execute(in Input) (Output, error) {
-    order := orders.GetByID(ctx, in.ID)?
+    order := orders.GetByID(in.ID)?
     if order == nil {
       return Output{}, domain.ErrOrderNotFound
     }

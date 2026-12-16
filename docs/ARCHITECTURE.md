@@ -20,12 +20,13 @@
    - <usecase> cannot import net/http, database/sql, adapters/*
         │
         ▼
-4. Sugar Transpiler (pkg/sugar)
+4. Sugar Transpiler (pkg/sugar + pkg/compiler/typeenv.go)
    Desugars Go+ constructs into idiomatic Go:
    - inject[T]() -> UseCase struct fields + constructor injection
    - @tx / @cache / @trace / @retry -> compile-time wrappers around execute()
+   - Implicit ctx auto-threading into context-aware calls (including inside await.all)
    - async / await / await.all -> gwanrt.AsyncN / gwanrt.GroupN (errgroup-like)
-   - ?, =>, .filter/.reduce/.map, ?? -> zero-overhead Go loops & error propagation
+   - ?, =>, .filter/.reduce/.map, fused .filter().map(), gwan.Map[T](src), ?? -> zero-overhead Go loops & mappers
    - <test> + ports -> auto-generated Mock<Port> structs & usecase_test.go
         │
         ▼

@@ -13,6 +13,13 @@ Zero external dependencies in the compiler and runtime — pure Go 1.24 standard
 3. **No Reflection Magic**: All DI wiring, validation, routing, and decorators are resolved and generated at compile time.
 4. **Source Maps (`//line`) & Safe Eject**: Generated `.go` files include `//line` directives so compiler diagnostics and stack traces point to `.gwan` sources, and `gwan eject` turns a project into standalone Go.
 
+## Installation
+
+```bash
+go install github.com/BawNer/gwan/cmd/gwan@latest
+go install github.com/BawNer/gwan/cmd/gwan-ls@latest   # optional .gwan LSP server (see editors/vscode)
+```
+
 ## CLI Commands
 
 ```bash

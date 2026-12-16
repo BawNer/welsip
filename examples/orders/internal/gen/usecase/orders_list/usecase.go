@@ -4,7 +4,7 @@ package orders_list
 import (
 	"context"
 	"fmt"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"orders/internal/gen/ports"
 )
 

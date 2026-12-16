@@ -3,7 +3,7 @@ package orders_on_created
 
 import (
 	"context"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"log/slog"
 	"orders/internal/gen/ports"
 )

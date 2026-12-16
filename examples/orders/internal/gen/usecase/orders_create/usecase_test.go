@@ -3,13 +3,13 @@ package orders_create
 
 import (
 	"context"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"orders/internal/gen/domain"
 	"orders/internal/gen/mocks"
 	"testing"
 )
 
-//line features/orders/create.gwan:62
+//line features/orders/create.gwan:58
 func TestCreateOrderPublishesEventAndSaves(t *testing.T) {
 	var saved *domain.Order
 	repo := &mocks.MockOrdersRepo{

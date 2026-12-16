@@ -4,7 +4,7 @@ package httpstd
 import (
 	"net/http"
 
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"orders/internal/gen/ports"
 )
 

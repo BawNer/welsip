@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"gwan/pkg/ir"
-	"gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/plugin"
 )
 
 // Plugin generates docs/openapi.yaml (OpenAPI 3.1.0) from <route>, <contract>, and <entity> IR.

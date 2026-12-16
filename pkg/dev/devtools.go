@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"gwan/pkg/compiler"
-	"gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/compiler"
+	"github.com/BawNer/gwan/pkg/ir"
 )
 
 //go:embed devtools_ui.html

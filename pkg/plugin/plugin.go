@@ -1,6 +1,6 @@
 package plugin
 
-import "gwan/pkg/ir"
+import "github.com/BawNer/gwan/pkg/ir"
 
 // Plugin defines a compile-time gwan plugin (Vite/Nuxt-inspired).
 type Plugin interface {

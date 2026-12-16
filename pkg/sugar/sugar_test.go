@@ -9,7 +9,7 @@ import (
 
 func assertValidGoFuncBody(t *testing.T, code string) {
 	t.Helper()
-	wrapped := "package testpkg\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"gwan/runtime/gwanrt\"\n)\n\nvar _ = context.Background\nvar _ = fmt.Errorf\nvar _ = gwanrt.Coalesce[int]\n\n" + code
+	wrapped := "package testpkg\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"github.com/BawNer/gwan/runtime/gwanrt\"\n)\n\nvar _ = context.Background\nvar _ = fmt.Errorf\nvar _ = gwanrt.Coalesce[int]\n\n" + code
 	fset := token.NewFileSet()
 	if _, err := parser.ParseFile(fset, "out.go", wrapped, parser.AllErrors); err != nil {
 		t.Fatalf("desugared Go failed to parse:\n%s\nerr: %v", code, err)
@@ -105,6 +105,59 @@ func TestTransformArrowNullishTryOp(t *testing.T) {
 	}
 	if !strings.Contains(res.Code, `fmt.Errorf("process.gwan:`) {
 		t.Fatalf("expected try operator error wrapping, got:\n%s", res.Code)
+	}
+	assertValidGoFuncBody(t, res.Code)
+}
+
+func TestTypeAwareSugarCtxFusedMapAndMapper(t *testing.T) {
+	env := NewTypeEnv()
+	env.CtxFuncs["orders.Save"] = 2
+	env.StructFields["OrderItem"] = map[string]string{"SKU": "string", "Qty": "int"}
+	env.StructFields["Order"] = map[string]string{"ID": "string", "Total": "int64", "Status": "string"}
+	env.StructOrder["Order"] = []string{"ID", "Total", "Status"}
+	env.StructFields["Input"] = map[string]string{"Items": "[]OrderItem"}
+	env.StructFields["Output"] = map[string]string{"OrderID": "string", "Total": "int64", "Status": "string"}
+	env.StructOrder["Output"] = []string{"OrderID", "Total", "Status"}
+	env.VarTypes["in"] = "Input"
+	env.FuncReturns["domain.NewOrder"] = "*Order"
+
+	src := `
+  async func Execute(in Input) (Output, error) {
+    skus := in.Items.filter(i => i.Qty > 0).map(i => i.SKU)
+    _ = skus
+    _, ship := await.all(
+      checkQuota(in.Items),
+      calcShip(len(in.Items)),
+    )?
+    _ = ship
+    order := domain.NewOrder(in.Items)?
+    orders.Save(order)?
+    return gwan.Map[Output](order), nil
+  }
+
+  func checkQuota(ctx context.Context, items []OrderItem) (bool, error) {
+    return len(items) > 0, nil
+  }
+
+  func calcShip(ctx context.Context, n int) (int64, error) {
+    return int64(n * 10), nil
+  }
+`
+	res, err := TransformWithEnv(src, "create.gwan", 1, env)
+	if err != nil {
+		t.Fatalf("TransformWithEnv failed: %v", err)
+	}
+	if !strings.Contains(res.Code, "make([]string, 0, len(_fmSrc0))") || strings.Contains(res.Code, "[:0:0]") {
+		t.Fatalf("expected fused filter+map single loop without intermediate slice, got:\n%s", res.Code)
+	}
+	if !strings.Contains(res.Code, "orders.Save(ctx, order)") {
+		t.Fatalf("expected implicit ctx threaded into orders.Save, got:\n%s", res.Code)
+	}
+	if !strings.Contains(res.Code, "_g0.Ctx(), in.Items") {
+		t.Fatalf("expected implicit ctx threaded into await.all and upgraded to _g0.Ctx(), got:\n%s", res.Code)
+	}
+	if !strings.Contains(res.Code, "Output{OrderID: order.ID, Total: order.Total, Status: order.Status}") {
+		t.Fatalf("expected compile-time gwan.Map[Output](order) expansion, got:\n%s", res.Code)
 	}
 	assertValidGoFuncBody(t, res.Code)
 }

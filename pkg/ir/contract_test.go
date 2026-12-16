@@ -3,7 +3,7 @@ package ir
 import (
 	"testing"
 
-	"gwan/pkg/sfc"
+	"github.com/BawNer/gwan/pkg/sfc"
 )
 
 func TestParseEntityErrorsContractRouteStore(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/ir"
 )
 
 var injectRe = regexp.MustCompile(`^(\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:=\s*inject\[([^\]]+)\]\(\s*\)\s*(?://.*)?$`)

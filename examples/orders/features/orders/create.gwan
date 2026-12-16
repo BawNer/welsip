@@ -26,22 +26,18 @@
     validItems := in.Items.filter(i => i.Qty > 0)
 
     _, shipping := await.all(
-      checkUserQuota(ctx, in.UserID),
-      computeShipping(ctx, len(validItems)),
+      checkUserQuota(in.UserID),
+      computeShipping(len(validItems)),
     )?
 
     order := domain.NewOrder(in.UserID, validItems)?
     order.Total += shipping
     order.Status = in.Status ?? "pending"
 
-    orders.Save(ctx, order)?
+    orders.Save(order)?
 
-    out := Output{
-      OrderID: order.ID,
-      Total:   order.Total,
-      Status:  order.Status,
-    }
-    bus.Publish(ctx, "order.created", out)?
+    out := gwan.Map[Output](order)
+    bus.Publish("order.created", out)?
 
     return out, nil
   }

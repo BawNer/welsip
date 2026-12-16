@@ -1,6 +1,6 @@
 package ir
 
-import "gwan/pkg/sfc"
+import "github.com/BawNer/gwan/pkg/sfc"
 
 // Project holds the complete parsed and analyzed intermediate representation of a gwan app.
 type Project struct {

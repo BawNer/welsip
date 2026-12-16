@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"gwan/pkg/ir"
-	"gwan/pkg/plugin"
-	"gwan/pkg/sfc"
+	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/sfc"
 )
 
 func TestSQLStoreGeneratesValidGo(t *testing.T) {

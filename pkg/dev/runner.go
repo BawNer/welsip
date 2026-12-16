@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"gwan/pkg/compiler"
+	"github.com/BawNer/gwan/pkg/compiler"
 )
 
 // Options configures `gwan dev`.

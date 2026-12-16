@@ -3,7 +3,7 @@ package orders_get
 
 import (
 	"context"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"orders/internal/gen/domain"
 	"orders/internal/gen/mocks"
 	"testing"

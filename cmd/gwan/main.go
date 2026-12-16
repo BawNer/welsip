@@ -11,11 +11,11 @@ import (
 	"strings"
 	"syscall"
 
-	"gwan/pkg/compiler"
-	"gwan/pkg/dev"
+	"github.com/BawNer/gwan/pkg/compiler"
+	"github.com/BawNer/gwan/pkg/dev"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -231,7 +231,7 @@ func runInit(args []string) error {
 	}
 
 	files := map[string]string{
-		"go.mod": fmt.Sprintf("module %s\n\ngo 1.24\n\nrequire gwan v0.0.0\n\n// replace gwan => /path/to/gwan\n", cleanName),
+		"go.mod": fmt.Sprintf("module %s\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\n// replace github.com/BawNer/gwan => /path/to/gwan\n", cleanName),
 		"gwan.json": fmt.Sprintf(`{
   "module": %q,
   "addr": ":8080",

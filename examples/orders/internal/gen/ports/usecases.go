@@ -3,7 +3,7 @@ package ports
 
 import (
 	"context"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"orders/internal/gen/domain"
 	"strings"
 )

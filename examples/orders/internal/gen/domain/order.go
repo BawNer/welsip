@@ -3,7 +3,7 @@ package domain
 
 import (
 	"fmt"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"sync/atomic"
 	"time"
 )

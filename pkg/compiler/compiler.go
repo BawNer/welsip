@@ -7,14 +7,14 @@ import (
 	"sort"
 	"strings"
 
-	"gwan/pkg/ir"
-	"gwan/pkg/plugin"
-	"gwan/pkg/plugin/httpstd"
-	"gwan/pkg/plugin/memstore"
-	"gwan/pkg/plugin/openapi"
-	"gwan/pkg/plugin/sqlstore"
-	"gwan/pkg/sfc"
-	"gwan/pkg/sugar"
+	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/plugin/httpstd"
+	"github.com/BawNer/gwan/pkg/plugin/memstore"
+	"github.com/BawNer/gwan/pkg/plugin/openapi"
+	"github.com/BawNer/gwan/pkg/plugin/sqlstore"
+	"github.com/BawNer/gwan/pkg/sfc"
+	"github.com/BawNer/gwan/pkg/sugar"
 )
 
 // CompileResult holds the IR, file write stats, and generated files for a compilation run.
@@ -172,15 +172,6 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 					FilePath:  abs,
 					RelPath:   rel,
 				}
-				res, err := sugar.Transform(cleaned, rel, blk.StartLine)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-				feat.Injects = res.Deps
-				feat.Decorators = res.Decorators
-				feat.DesugaredUC = res.Code
-				feat.UsesRuntime = res.UsesRuntime
-				feat.UsesFmt = res.UsesFmt
 			case "test":
 				cleaned, imps := ExtractImports(blk.Content)
 				feat.TestImports = imps
@@ -190,16 +181,36 @@ func LoadProject(projectDir string) (*ir.Project, map[string]string, map[string]
 					FilePath:  abs,
 					RelPath:   rel,
 				}
-				res, err := sugar.Transform(cleaned, rel, blk.StartLine)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-				feat.DesugaredTest = res.Code
 			default:
 				feat.ExtraBlocks = append(feat.ExtraBlocks, blk)
 			}
 		}
 		proj.Features = append(proj.Features, feat)
+	}
+
+	// Pass 2: Build TypeEnv per feature (now knowing all domain entities & <store>/<sql> ports)
+	// and desugar <usecase> and <test> blocks.
+	for i := range proj.Features {
+		feat := &proj.Features[i]
+		if feat.UseCase != nil {
+			env := buildFeatureTypeEnv(proj, *feat, feat.UseCase.Raw)
+			res, err := sugar.TransformWithEnv(feat.UseCase.Raw, feat.RelPath, feat.UseCase.StartLine, env)
+			if err != nil {
+				return nil, nil, nil, nil, err
+			}
+			feat.Injects = res.Deps
+			feat.Decorators = res.Decorators
+			feat.DesugaredUC = res.Code
+			feat.UsesRuntime = res.UsesRuntime
+			feat.UsesFmt = res.UsesFmt
+		}
+		if feat.TestBlock != nil {
+			res, err := sugar.Transform(feat.TestBlock.Raw, feat.RelPath, feat.TestBlock.StartLine)
+			if err != nil {
+				return nil, nil, nil, nil, err
+			}
+			feat.DesugaredTest = res.Code
+		}
 	}
 
 	return proj, domainBlocks, domainImports, ucImports, nil

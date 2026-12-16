@@ -16,6 +16,8 @@ jobs:
           go-version: '1.24'
       - name: Vet
         run: go vet ./...
+      - name: Build CLI and LSP binaries
+        run: go build -o /tmp/gwan ./cmd/gwan && go build -o /tmp/gwan-ls ./cmd/gwan-ls
       - name: Test
         run: go test ./...
       - name: Compile orders example

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"gwan/pkg/compiler"
-	"gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/compiler"
+	"github.com/BawNer/gwan/pkg/ir"
 )
 
 func TestDevProxyBuffersDuringHotSwap(t *testing.T) {

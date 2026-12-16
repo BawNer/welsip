@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"gwan/pkg/ir"
-	"gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/plugin"
 )
 
 var (
@@ -88,7 +88,7 @@ func emitDomainFile(df ir.DomainFile, desugaredCode string, explicitImports []st
 		}
 	}
 	if len(df.Errors) > 0 {
-		impSet["gwan/runtime/gwanrt"] = struct{}{}
+		impSet["github.com/BawNer/gwan/runtime/gwanrt"] = struct{}{}
 	}
 	detectStdImports(desugaredCode, impSet)
 
@@ -127,7 +127,7 @@ func emitDomainFile(df ir.DomainFile, desugaredCode string, explicitImports []st
 func emitUseCasePorts(proj *ir.Project) string {
 	impSet := map[string]struct{}{
 		"context":             {},
-		"gwan/runtime/gwanrt": {},
+		"github.com/BawNer/gwan/runtime/gwanrt": {},
 	}
 	needsStrings := false
 	hasDomainRef := false
@@ -299,7 +299,7 @@ func emitUseCaseFile(proj *ir.Project, feat ir.Feature, explicitImports []string
 		impSet[imp] = struct{}{}
 	}
 	if feat.UsesRuntime || hasTx || hasTrace || hasRetry || hasCache || needsRuntimeForInjects(feat.Injects) {
-		impSet["gwan/runtime/gwanrt"] = struct{}{}
+		impSet["github.com/BawNer/gwan/runtime/gwanrt"] = struct{}{}
 	}
 	if feat.UsesFmt || hasCache {
 		impSet["fmt"] = struct{}{}
@@ -481,7 +481,7 @@ func emitUseCaseTestFile(proj *ir.Project, feat ir.Feature) string {
 		impSet[mocksImport] = struct{}{}
 	}
 	if strings.Contains(code, "gwanrt.") {
-		impSet["gwan/runtime/gwanrt"] = struct{}{}
+		impSet["github.com/BawNer/gwan/runtime/gwanrt"] = struct{}{}
 	}
 	detectStdImports(code, impSet)
 
@@ -600,7 +600,7 @@ func emitDIFile(proj *ir.Project, providers []plugin.DIProvider, mounts []plugin
 	impMap["context"] = ""
 	impMap["net/http"] = ""
 	if needsTx || needsCache || needsBus || needsAuth || needsCron {
-		impMap["gwan/runtime/gwanrt"] = ""
+		impMap["github.com/BawNer/gwan/runtime/gwanrt"] = ""
 	}
 	if hasSubs {
 		impMap["encoding/json"] = ""

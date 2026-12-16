@@ -4,7 +4,7 @@ package orders_create
 import (
 	"context"
 	"fmt"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"orders/internal/gen/domain"
 	"orders/internal/gen/ports"
 )
@@ -87,14 +87,10 @@ func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {
 		return _z1_0, fmt.Errorf("features/orders/create.gwan:53: %w", _err1)
 	}
 
-	out := Output{
-		OrderID: order.ID,
-		Total:   order.Total,
-		Status:  order.Status,
-	}
+	out := Output{OrderID: order.ID, Total: order.Total, Status: order.Status}
 	if _err2 := bus.Publish(ctx, "order.created", out); _err2 != nil {
 		var _z2_0 Output
-		return _z2_0, fmt.Errorf("features/orders/create.gwan:63: %w", _err2)
+		return _z2_0, fmt.Errorf("features/orders/create.gwan:59: %w", _err2)
 	}
 
 	return out, nil

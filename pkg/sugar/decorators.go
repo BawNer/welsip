@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/ir"
 )
 
 var decLineRe = regexp.MustCompile(`^(\s*)@([A-Za-z_][A-Za-z0-9_]*)(?:\(([^)]*)\))?\s*(?://.*)?$`)

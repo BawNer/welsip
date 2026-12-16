@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strings"
 
-	"gwan/pkg/ir"
-	"gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/plugin"
 )
 
 var queryNameRe = regexp.MustCompile(`^--\s*name:\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(.+)$`)
@@ -189,7 +189,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 )
 
 type txCtxKey struct{}

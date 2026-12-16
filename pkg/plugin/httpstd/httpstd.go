@@ -5,8 +5,8 @@ import (
 	"path"
 	"strings"
 
-	"gwan/pkg/ir"
-	"gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/plugin"
 )
 
 // Plugin generates net/http (Go 1.22+ ServeMux) handlers from <route> and <contract> blocks.
@@ -61,7 +61,7 @@ func (p *Plugin) Generate(ctx *plugin.Context) (*plugin.Output, error) {
 		b.WriteString("\t\"strconv\"\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("\t\"gwan/runtime/gwanrt\"\n")
+	b.WriteString("\t\"github.com/BawNer/gwan/runtime/gwanrt\"\n")
 	if len(routed) > 0 {
 		b.WriteString(fmt.Sprintf("\t%q\n", portsImport))
 	}

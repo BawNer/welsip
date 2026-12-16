@@ -16,7 +16,7 @@
 
   @trace("orders.list")
   async func Execute(in Input) (Output, error) {
-    all := orders.List(ctx)?
+    all := orders.List()?
     result := all
     if in.Status != "" {
       result = all.filter(o => o.Status == in.Status)

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/plugin"
 )
 
 // WriteStats summarizes incremental disk writes.

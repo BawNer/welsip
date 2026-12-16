@@ -7,12 +7,18 @@ import (
 
 // DesugarArrow transforms:
 //  1. `<slice>.filter(x => cond)` -> zero-alloc `slice[:0:0]` loop
-//  2. `<slice>.reduce(init, (acc, x) => expr)` -> accumulator loop
-//  3. `<slice>.map[OutType](x => expr)` -> typed slice loop
-//  4. Standalone typed arrows `(a int, b int) int => a + b` -> `func(a int, b int) int { return a + b }`
+//  2. `<slice>.filter(x => cond).map([T])(x => expr)` -> fused single loop
+//  3. `<slice>.reduce(init, (acc, x) => expr)` -> accumulator loop
+//  4. `<slice>.map([OutType])(x => expr)` -> typed slice loop (infers OutType when TypeEnv available)
+//  5. Standalone typed arrows `(a int, b int) int => a + b` -> `func(a int, b int) int { return a + b }`
 func DesugarArrow(src string) (string, error) {
+	return DesugarArrowWithEnv(src, nil)
+}
+
+// DesugarArrowWithEnv runs DesugarArrow using optional TypeEnv for untyped .map(...) inference.
+func DesugarArrowWithEnv(src string, env *TypeEnv) (string, error) {
 	var err error
-	src, err = desugarSliceChains(src)
+	src, err = desugarSliceChains(src, env)
 	if err != nil {
 		return "", err
 	}
@@ -20,7 +26,11 @@ func DesugarArrow(src string) (string, error) {
 	return src, nil
 }
 
-func desugarSliceChains(src string) (string, error) {
+func desugarSliceChains(src string, env *TypeEnv) (string, error) {
+	var localVars map[string]string
+	if env != nil {
+		localVars = env.ScanLocalVars(src)
+	}
 	counter := 0
 	for {
 		callIdx, kind := findNextSliceMethod(src)
@@ -42,15 +52,14 @@ func desugarSliceChains(src string) (string, error) {
 			for argStart < len(src) && (src[argStart] == ' ' || src[argStart] == '\t') {
 				argStart++
 			}
-			if argStart >= len(src) || src[argStart] != '[' {
-				return "", fmt.Errorf(".map requires explicit output type parameter, e.g. .map[string](x => x.Name)")
+			if argStart < len(src) && src[argStart] == '[' {
+				closeBrack, ok := findMatchingDelim(src, argStart)
+				if !ok {
+					return "", fmt.Errorf("unclosed type parameter on .map[...]")
+				}
+				typeParam = strings.TrimSpace(src[argStart+1 : closeBrack])
+				argStart = closeBrack + 1
 			}
-			closeBrack, ok := findMatchingDelim(src, argStart)
-			if !ok {
-				return "", fmt.Errorf("unclosed type parameter on .map[...]")
-			}
-			typeParam = strings.TrimSpace(src[argStart+1 : closeBrack])
-			argStart = closeBrack + 1
 		}
 
 		for argStart < len(src) && (src[argStart] == ' ' || src[argStart] == '\t') {
@@ -73,6 +82,7 @@ func desugarSliceChains(src string) (string, error) {
 
 		var hoisted strings.Builder
 		var resultVar string
+		finalEnd := closeParen + 1
 
 		switch kind {
 		case ".filter":
@@ -83,6 +93,26 @@ func desugarSliceChains(src string) (string, error) {
 			if !ok || len(params) != 1 {
 				return "", fmt.Errorf(".filter expects `x => cond`, got %q", args[0])
 			}
+
+			// Check for immediate chained `.map([T])(y => expr)` to fuse into a single loop
+			if mapType, mapParam, mapBody, mapEnd, fused := tryParseChainedMap(src, finalEnd, recvExpr, env, localVars); fused {
+				sVar := fmt.Sprintf("_fmSrc%d", counter)
+				outVar := fmt.Sprintf("_fmOut%d", counter)
+				hoisted.WriteString(fmt.Sprintf("%s%s := %s\n", indent, sVar, recvExpr))
+				hoisted.WriteString(fmt.Sprintf("%s%s := make([]%s, 0, len(%s))\n", indent, outVar, mapType, sVar))
+				hoisted.WriteString(fmt.Sprintf("%sfor _, %s := range %s {\n", indent, params[0], sVar))
+				hoisted.WriteString(fmt.Sprintf("%s\tif %s {\n", indent, body))
+				if mapParam != params[0] {
+					hoisted.WriteString(fmt.Sprintf("%s\t\t%s := %s\n%s\t\t_ = %s\n", indent, mapParam, params[0], indent, mapParam))
+				}
+				hoisted.WriteString(fmt.Sprintf("%s\t\t%s = append(%s, %s)\n", indent, outVar, outVar, mapBody))
+				hoisted.WriteString(fmt.Sprintf("%s\t}\n", indent))
+				hoisted.WriteString(fmt.Sprintf("%s}\n", indent))
+				resultVar = outVar
+				finalEnd = mapEnd
+				break
+			}
+
 			sVar := fmt.Sprintf("_fSrc%d", counter)
 			outVar := fmt.Sprintf("_fOut%d", counter)
 			hoisted.WriteString(fmt.Sprintf("%s%s := %s\n", indent, sVar, recvExpr))
@@ -121,6 +151,18 @@ func desugarSliceChains(src string) (string, error) {
 			if !ok || len(params) != 1 {
 				return "", fmt.Errorf(".map expects `x => expr`, got %q", args[0])
 			}
+			if typeParam == "" {
+				if env != nil {
+					if elemType, okE := env.ResolveElemType(recvExpr, localVars); okE {
+						if inferred, okT := env.InferArrowReturnType(params[0], body, elemType, localVars); okT {
+							typeParam = inferred
+						}
+					}
+				}
+				if typeParam == "" {
+					return "", fmt.Errorf(".map requires explicit output type parameter (e.g. .map[string](x => x.Name)) when element type cannot be inferred")
+				}
+			}
 			sVar := fmt.Sprintf("_mSrc%d", counter)
 			outVar := fmt.Sprintf("_mOut%d", counter)
 			hoisted.WriteString(fmt.Sprintf("%s%s := %s\n", indent, sVar, recvExpr))
@@ -132,11 +174,62 @@ func desugarSliceChains(src string) (string, error) {
 		}
 
 		// Replace `recv.method(...)` with `resultVar`, and prepend hoisted loop before stmtStart.
-		replaced := src[:stmtStart] + hoisted.String() + src[stmtStart:recvStart] + resultVar + src[closeParen+1:]
+		replaced := src[:stmtStart] + hoisted.String() + src[stmtStart:recvStart] + resultVar + src[finalEnd:]
 		src = replaced
 		counter++
 	}
 	return src, nil
+}
+
+func tryParseChainedMap(src string, pos int, recvExpr string, env *TypeEnv, localVars map[string]string) (outType, param, body string, endPos int, ok bool) {
+	i := pos
+	for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
+		i++
+	}
+	if !strings.HasPrefix(src[i:], ".map") {
+		return "", "", "", 0, false
+	}
+	j := i + len(".map")
+	for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
+		j++
+	}
+	if j < len(src) && src[j] == '[' {
+		closeBrack, okB := findMatchingDelim(src, j)
+		if !okB {
+			return "", "", "", 0, false
+		}
+		outType = strings.TrimSpace(src[j+1 : closeBrack])
+		j = closeBrack + 1
+	}
+	for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
+		j++
+	}
+	if j >= len(src) || src[j] != '(' {
+		return "", "", "", 0, false
+	}
+	closeParen, okP := findMatchingDelim(src, j)
+	if !okP {
+		return "", "", "", 0, false
+	}
+	args := splitTopLevelArgs(src[j+1 : closeParen])
+	if len(args) != 1 {
+		return "", "", "", 0, false
+	}
+	params, arrowBody, okA := parseArrow(args[0])
+	if !okA || len(params) != 1 {
+		return "", "", "", 0, false
+	}
+	if outType == "" && env != nil {
+		if elemType, okE := env.ResolveElemType(recvExpr, localVars); okE {
+			if inferred, okT := env.InferArrowReturnType(params[0], arrowBody, elemType, localVars); okT {
+				outType = inferred
+			}
+		}
+	}
+	if outType == "" {
+		return "", "", "", 0, false
+	}
+	return outType, params[0], arrowBody, closeParen + 1, true
 }
 
 func findNextSliceMethod(src string) (int, string) {

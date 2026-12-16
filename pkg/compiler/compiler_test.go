@@ -14,7 +14,7 @@ func TestCompileAndGoBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module sampleapp\n\ngo 1.24\n\nrequire gwan v0.0.0\n\nreplace gwan => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module sampleapp\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
 	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
   "module": "sampleapp",
   "addr": ":18080",
@@ -99,7 +99,7 @@ func TestV03DecoratorsAuthRateLimitWorkersMocksAndTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
-	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v3app\n\ngo 1.24\n\nrequire gwan v0.0.0\n\nreplace gwan => "+filepath.ToSlash(repoRoot)+"\n")
+	writeTestFile(t, filepath.Join(tmp, "go.mod"), "module v3app\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\nreplace github.com/BawNer/gwan => "+filepath.ToSlash(repoRoot)+"\n")
 	writeTestFile(t, filepath.Join(tmp, "gwan.json"), `{
   "module": "v3app",
   "addr": ":18081",

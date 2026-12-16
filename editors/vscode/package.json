@@ -1,0 +1,42 @@
+{
+  "name": "gwan-vscode",
+  "displayName": "gwan (.gwan SFC)",
+  "description": "Syntax highlighting, snippets, and LSP integration for gwan Single-File Components (.gwan)",
+  "version": "0.4.0",
+  "publisher": "BawNer",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "gwan",
+        "aliases": ["gwan", "Gwan SFC"],
+        "extensions": [".gwan"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "gwan",
+        "scopeName": "source.gwan",
+        "path": "./syntaxes/gwan.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.go": "go",
+          "meta.embedded.block.sql": "sql"
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "gwan",
+        "path": "./snippets/gwan.json"
+      }
+    ]
+  }
+}

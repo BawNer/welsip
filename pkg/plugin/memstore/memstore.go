@@ -5,8 +5,8 @@ import (
 	"path"
 	"strings"
 
-	"gwan/pkg/ir"
-	"gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/plugin"
 )
 
 // Plugin generates port interfaces and thread-safe in-memory repository adapters from <store> blocks.

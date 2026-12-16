@@ -1,4 +1,4 @@
-# `.gwan` SFC Syntax Reference (v0.3)
+# `.gwan` SFC Syntax Reference (v0.4)
 
 A `.gwan` file is a Single-File Component divided into top-level XML-like blocks. Top-level `<!-- ... -->` and `// ...` comments are ignored.
 
@@ -67,10 +67,13 @@ Contains DI macros, decorators, and the feature execution function:
   - `fut := async fn(arg1, arg2)` and `res := await fut?`
   - `a, b := await.all(fn1(ctx, x), fn2(ctx, y))?`
 - **Error propagation**: `val := expr?` or `stmt()?`
+- **Implicit `ctx`**: context-aware methods (such as injected `ports.*` repositories, `gwanrt.EventBus.Publish`, and local `func f(ctx context.Context, ...)` helpers) receive `ctx` automatically when omitted (`orders.Save(order)?`)
+- **Compile-time mapper**: `out := gwan.Map[Output](order)` expands to a direct struct literal matching fields (and `ID` ↔ `<Entity>ID`) at compile time
 - **Arrow functions**:
   - `items.filter(i => i.Qty > 0)`
+  - `items.filter(i => i.Qty > 0).map(i => i.SKU)` (fused into a single zero-intermediate-allocation loop; element type inferred automatically when resolvable)
   - `items.reduce(int64(0), (acc, i) => acc + i.Price*int64(i.Qty))`
-  - `items.map[string](i => i.SKU)`
+  - `items.map[string](i => i.SKU)` or `items.map(i => i.SKU)`
   - `(a int, b int) int => a + b`
 - **Nullish coalescing**: `val := a ?? fallback`
 

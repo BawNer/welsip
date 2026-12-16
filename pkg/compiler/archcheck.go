@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/ir"
 )
 
 var (

@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"gwan/pkg/ir"
-	"gwan/pkg/plugin"
+	"github.com/BawNer/gwan/pkg/ir"
+	"github.com/BawNer/gwan/pkg/plugin"
 )
 
 type mockMethod struct {

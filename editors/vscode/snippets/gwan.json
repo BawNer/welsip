@@ -1,0 +1,65 @@
+{
+  "gwan Feature Slice": {
+    "prefix": "gwan-feature",
+    "body": [
+      "<route method=\"${1|POST,GET,PUT,DELETE|}\" path=\"${2:/api/v1/resource}\" status=\"${3:200}\" />",
+      "",
+      "<contract>",
+      "  input {",
+      "    ${4:Name string @validate(\"required\")}",
+      "  }",
+      "  output {",
+      "    ${5:OK bool}",
+      "  }",
+      "</contract>",
+      "",
+      "<usecase>",
+      "  @trace(\"${6:feature.op}\")",
+      "  async func Execute(in Input) (Output, error) {",
+      "    $0",
+      "    return Output{}, nil",
+      "  }",
+      "</usecase>"
+    ],
+    "description": "Scaffold a .gwan feature SFC"
+  },
+  "gwan Domain File": {
+    "prefix": "gwan-domain",
+    "body": [
+      "<entity name=\"${1:Entity}\">",
+      "  ID        string",
+      "  CreatedAt time.Time",
+      "</entity>",
+      "",
+      "<errors>",
+      "  Err${1:Entity}NotFound = \"${2:not found}\" @http(404)",
+      "</errors>",
+      "",
+      "<domain>",
+      "  $0",
+      "</domain>"
+    ],
+    "description": "Scaffold a .gwan domain SFC"
+  },
+  "gwan SQL Store": {
+    "prefix": "gwan-sql",
+    "body": [
+      "<sql port=\"${1:Repo}\">",
+      "  -- name: Save(item *domain.${2:Entity}) error",
+      "  INSERT INTO ${3:items} (id) VALUES (\\$1);",
+      "</sql>"
+    ],
+    "description": "Add a <sql> block for sqlstore"
+  },
+  "gwan Test Block": {
+    "prefix": "gwan-test",
+    "body": [
+      "<test>",
+      "  func Test${1:Feature}(t *testing.T) {",
+      "    $0",
+      "  }",
+      "</test>"
+    ],
+    "description": "Add a <test> block with port mocks"
+  }
+}

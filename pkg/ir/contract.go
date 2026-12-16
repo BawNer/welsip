@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode"
 
-	"gwan/pkg/sfc"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/pkg/sfc"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 )
 
 var (

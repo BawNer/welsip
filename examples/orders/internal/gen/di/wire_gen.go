@@ -4,7 +4,7 @@ package di
 import (
 	"context"
 	"encoding/json"
-	"gwan/runtime/gwanrt"
+	"github.com/BawNer/gwan/runtime/gwanrt"
 	"log/slog"
 	"net/http"
 	httpstd "orders/internal/gen/adapters/httpstd"
