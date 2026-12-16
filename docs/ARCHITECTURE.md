@@ -30,7 +30,8 @@
         ▼
 5. Plugin Pipeline (pkg/plugin)
    Built-in plugins consume IR & custom SFC blocks:
-   - memstore: generates port interfaces + thread-safe in-memory repositories
+   - memstore: generates port interfaces + thread-safe in-memory repositories (<store>)
+   - sqlstore: generates port interfaces + database/sql repositories & SQLTxManager (<sql>)
    - httpstd: generates net/http (Go 1.22+ ServeMux) handlers, validation, error mapping
    - openapi: generates docs/openapi.yaml (OpenAPI 3.1.0)
         │
@@ -68,3 +69,4 @@ All Go code is generated under `internal/gen/` (avoiding leading-dot package pat
 3. `gwanc` incrementally writes changed `.go` files and builds `.gwan/bin/server`.
 4. New binary starts on a free port and is polled at `/_gwan/health`.
 5. `DevProxy.SwapTarget()` atomically switches routing and releases buffered requests to the new process, then sends `SIGTERM` to the old process.
+6. A built-in backend DevTools inspector is served at `/_gwan/devtools` (even during builds or compile errors), exposing the Clean Architecture graph, an HTTP API playground, and a live SSE build/error stream (`/_gwan/devtools/api/events`).

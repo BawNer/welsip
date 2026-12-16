@@ -1,4 +1,4 @@
-# `.gwan` SFC Syntax Reference (v0.1)
+# `.gwan` SFC Syntax Reference (v0.2)
 
 A `.gwan` file is a Single-File Component divided into top-level XML-like blocks. Top-level `<!-- ... -->` and `// ...` comments are ignored.
 
@@ -42,6 +42,18 @@ Declares `input { ... }` and `output { ... }` DTO structs with compile-time anno
 
 ### `<store port="OrdersRepo" entity="domain.Order" key="ID" />`
 Self-closing block handled by the `memstore` plugin. Generates `ports.<Port>` and a thread-safe in-memory implementation.
+
+### `<sql port="OrdersSQLRepo">`
+Custom block handled by the `sqlstore` plugin. Generates `ports.<Port>`, a `database/sql` repository implementation using `ConnFromCtx`, and `SQLTxManager` implementing `gwanrt.TxManager` for `@tx`.
+```sql
+<sql port="OrdersSQLRepo">
+  -- name: Save(o *domain.Order) error
+  INSERT INTO orders (id, user_id, total, status, created_at) VALUES ($1, $2, $3, $4, $5);
+
+  -- name: GetByID(id string) (*domain.Order, error)
+  SELECT id, user_id, total, status, created_at FROM orders WHERE id = $1;
+</sql>
+```
 
 ### `<usecase>`
 Contains DI macros, decorators, and the feature execution function:

@@ -23,8 +23,9 @@ type Options struct {
 }
 
 type childProc struct {
-	cmd  *exec.Cmd
-	addr string
+	cmd    *exec.Cmd
+	addr   string
+	result *compiler.CompileResult
 }
 
 // Run starts the incremental compiler, watcher, and zero-downtime DevProxy.
@@ -38,7 +39,9 @@ func Run(ctx context.Context, opts Options) error {
 		listenAddr = cfg.Addr
 	}
 
+	dt := NewDevTools()
 	proxy := NewDevProxy()
+	proxy.SetDevTools(dt)
 	srv := &http.Server{
 		Addr:              listenAddr,
 		Handler:           proxy,
@@ -46,7 +49,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	go func() {
-		slog.Info("gwan dev proxy listening", "addr", listenAddr)
+		slog.Info("gwan dev proxy listening", "addr", listenAddr, "devtools", "http://localhost"+listenAddr+"/_gwan/devtools")
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("dev proxy error", "err", err)
 		}
@@ -68,21 +71,25 @@ func Run(ctx context.Context, opts Options) error {
 		start := time.Now()
 		slog.Info("gwan dev rebuilding", "reason", reason)
 		proxy.SetReloading()
+		dt.SetReloading(reason)
 
 		next, err := compileAndStart(ctx, opts.ProjectDir, cfg.OutDir)
+		elapsed := time.Since(start).Milliseconds()
 		if err != nil {
 			slog.Error("gwan dev reload failed", "err", err)
 			proxy.AbortReload(err)
+			dt.SetError(err, elapsed, reason)
 			return
 		}
 
 		u, _ := url.Parse("http://" + next.addr)
 		proxy.SwapTarget(u)
+		dt.SetReady(next.result.Project, elapsed, next.result.Stats, reason)
 		if current != nil {
 			stopChild(current)
 		}
 		current = next
-		slog.Info("gwan dev ready", "elapsed_ms", time.Since(start).Milliseconds(), "upstream", next.addr)
+		slog.Info("gwan dev ready", "elapsed_ms", elapsed, "upstream", next.addr)
 	}
 
 	// Initial build & start
@@ -97,7 +104,8 @@ func Run(ctx context.Context, opts Options) error {
 }
 
 func compileAndStart(ctx context.Context, projectDir, outDir string) (*childProc, error) {
-	if _, err := compiler.Compile(projectDir); err != nil {
+	res, err := compiler.Compile(projectDir)
+	if err != nil {
 		return nil, err
 	}
 
@@ -134,7 +142,7 @@ func compileAndStart(ctx context.Context, projectDir, outDir string) (*childProc
 		return nil, err
 	}
 
-	return &childProc{cmd: cmd, addr: addr}, nil
+	return &childProc{cmd: cmd, addr: addr, result: res}, nil
 }
 
 func waitForHealth(ctx context.Context, addr string, timeout time.Duration) error {

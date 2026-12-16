@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -14,6 +15,7 @@ type DevProxy struct {
 	mu          sync.Mutex
 	target      *url.URL
 	proxy       *httputil.ReverseProxy
+	devtools    *DevTools
 	reloading   bool
 	readyCh     chan struct{}
 	lastErr     error
@@ -27,6 +29,13 @@ func NewDevProxy() *DevProxy {
 		readyCh:     make(chan struct{}),
 		waitTimeout: 5 * time.Second,
 	}
+}
+
+// SetDevTools attaches the built-in DevTools dashboard handler.
+func (p *DevProxy) SetDevTools(dt *DevTools) {
+	p.mu.Lock()
+	p.devtools = dt
+	p.mu.Unlock()
 }
 
 // SetReloading pauses incoming requests until SwapTarget or AbortReload is called.
@@ -66,6 +75,14 @@ func (p *DevProxy) AbortReload(err error) {
 }
 
 func (p *DevProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.mu.Lock()
+	dt := p.devtools
+	p.mu.Unlock()
+	if dt != nil && strings.HasPrefix(r.URL.Path, "/_gwan/devtools") {
+		dt.ServeHTTP(w, r)
+		return
+	}
+
 	for {
 		p.mu.Lock()
 		reloading := p.reloading

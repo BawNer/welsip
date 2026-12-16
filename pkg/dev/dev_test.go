@@ -1,12 +1,18 @@
 package dev
 
 import (
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
+
+	"gwan/pkg/compiler"
+	"gwan/pkg/ir"
 )
 
 func TestDevProxyBuffersDuringHotSwap(t *testing.T) {
@@ -71,5 +77,65 @@ func TestDevProxyBuffersDuringHotSwap(t *testing.T) {
 	}
 	if got.status != http.StatusOK || got.body != "v2" {
 		t.Fatalf("expected 200 v2, got %d %q", got.status, got.body)
+	}
+}
+
+func TestDevToolsDuringReloadAndError(t *testing.T) {
+	dt := NewDevTools()
+	proxy := NewDevProxy()
+	proxy.SetDevTools(dt)
+	// Proxy stays in reloading state; DevTools must still respond immediately.
+	front := httptest.NewServer(proxy)
+	defer front.Close()
+
+	resp, err := http.Get(front.URL + "/_gwan/devtools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlBytes, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(htmlBytes), "gwan DevTools") {
+		t.Fatalf("unexpected DevTools HTML response: %d", resp.StatusCode)
+	}
+
+	proj := &ir.Project{
+		ModulePath: "orders",
+		Domain: []ir.DomainFile{{
+			RelPath:  "domain/order.gwan",
+			Entities: []ir.Entity{{Name: "Order"}},
+		}},
+		Features: []ir.Feature{{
+			Name:    "OrdersCreate",
+			RelPath: "features/orders/create.gwan",
+			Route:   &ir.Route{Method: "POST", Path: "/api/v1/orders", Status: 201},
+		}},
+	}
+	dt.SetReady(proj, 42, compiler.WriteStats{Written: 3}, "initial")
+
+	stateResp, err := http.Get(front.URL + "/_gwan/devtools/api/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st DevToolsState
+	if err := json.NewDecoder(stateResp.Body).Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+	_ = stateResp.Body.Close()
+	if st.Status != "ready" || st.Module != "orders" || len(st.Entities) != 1 || len(st.Features) != 1 {
+		t.Fatalf("unexpected DevToolsState: %+v", st)
+	}
+
+	dt.SetError(errors.New("create.gwan:12: syntax error"), 10, "save")
+	errResp, err := http.Get(front.URL + "/_gwan/devtools/api/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stErr DevToolsState
+	if err := json.NewDecoder(errResp.Body).Decode(&stErr); err != nil {
+		t.Fatal(err)
+	}
+	_ = errResp.Body.Close()
+	if stErr.Status != "error" || !strings.Contains(stErr.LastError, "create.gwan:12") {
+		t.Fatalf("expected error state in DevTools, got %+v", stErr)
 	}
 }

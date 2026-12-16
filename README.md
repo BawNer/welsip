@@ -16,9 +16,11 @@ Zero external dependencies in the compiler and runtime — pure Go 1.24 standard
 ## CLI Commands
 
 ```bash
+go run ./cmd/gwan init my-api                  # Scaffold a new gwan backend project
+go run ./cmd/gwan new feature users/register    # Scaffold a new .gwan feature slice
 go run ./cmd/gwan build --dir examples/orders   # Compile .gwan files into Clean Architecture Go code
 go run ./cmd/gwan graph --dir examples/orders   # Inspect Clean Architecture dependency graph
-go run ./cmd/gwan dev --dir examples/orders     # Start incremental compiler + zero-downtime HMR proxy
+go run ./cmd/gwan dev --dir examples/orders     # Start incremental compiler, HMR proxy, and DevTools (/_gwan/devtools)
 go run ./cmd/gwan eject --dir examples/orders   # Verify standalone generated Go build & print eject guide
 go run ./cmd/gwan version                       # Print version
 ```

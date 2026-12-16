@@ -12,6 +12,7 @@ import (
 	"gwan/pkg/plugin/httpstd"
 	"gwan/pkg/plugin/memstore"
 	"gwan/pkg/plugin/openapi"
+	"gwan/pkg/plugin/sqlstore"
 	"gwan/pkg/sfc"
 	"gwan/pkg/sugar"
 )
@@ -29,6 +30,7 @@ func DefaultRegistry() *plugin.Registry {
 	reg.Register(httpstd.New())
 	reg.Register(memstore.New())
 	reg.Register(openapi.New())
+	reg.Register(sqlstore.New())
 	return reg
 }
 
