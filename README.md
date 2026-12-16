@@ -16,6 +16,10 @@ Zero external dependencies in the compiler and runtime — pure Go 1.24 standard
 ## Installation
 
 ```bash
+# Prebuilt binaries (macOS / Linux)
+curl -fsSL https://raw.githubusercontent.com/BawNer/gwan/main/scripts/install.sh | sh
+
+# Or via Go toolchain
 go install github.com/BawNer/gwan/cmd/gwan@latest
 go install github.com/BawNer/gwan/cmd/gwan-ls@latest   # optional .gwan LSP server (see editors/vscode)
 ```
@@ -23,15 +27,19 @@ go install github.com/BawNer/gwan/cmd/gwan-ls@latest   # optional .gwan LSP serv
 ## CLI Commands
 
 ```bash
-go run ./cmd/gwan init my-api                  # Scaffold a new gwan backend project
-go run ./cmd/gwan new feature users/register    # Scaffold a new .gwan feature slice
-go run ./cmd/gwan build --dir examples/orders   # Compile .gwan files into Clean Architecture Go code
-go run ./cmd/gwan test --dir examples/orders    # Compile <test> blocks & port mocks and run go test
-go run ./cmd/gwan graph --dir examples/orders   # Inspect Clean Architecture dependency graph
-go run ./cmd/gwan migrate status --dir .        # Inspect SQL migration files
-go run ./cmd/gwan dev --dir examples/orders     # Start incremental compiler, HMR proxy, and DevTools (/_gwan/devtools)
-go run ./cmd/gwan eject --dir examples/orders   # Verify standalone generated Go build & print eject guide
-go run ./cmd/gwan version                       # Print version
+gwan init my-api                       # Interactive or scripted (--yes) project scaffold
+gwan new feature users/register        # Scaffold feature (+ domain, worker, sql)
+gwan fmt --dir examples/orders         # Format .gwan SFC files (--check for CI)
+gwan lint --dir examples/orders        # Check Clean Architecture, routes, and style
+gwan doctor --dir examples/orders      # Inspect Go toolchain, LSP, config, and project health
+gwan build --dir examples/orders       # Compile .gwan files into Clean Architecture Go code
+gwan test --dir examples/orders        # Compile <test> blocks & port mocks and run go test
+gwan graph --dir examples/orders       # Inspect Clean Architecture dependency graph
+gwan migrate status --dir .            # Inspect SQL migration files
+gwan dev --dir examples/orders         # Start incremental compiler, HMR proxy, and DevTools (/_gwan/devtools)
+gwan eject --dir examples/orders       # Verify standalone generated Go build & print eject guide
+gwan completion zsh                    # Generate shell completion (zsh, bash, fish)
+gwan version                           # Print version
 ```
 
 ## Go Version Compatibility

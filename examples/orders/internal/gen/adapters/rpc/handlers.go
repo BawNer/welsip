@@ -10,7 +10,7 @@ import (
 
 func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGetUseCase) http.Handler {
 	mux := http.NewServeMux()
-	//line features/orders/create.gwan:2
+	//line features/orders/create.gwan:3
 	mux.HandleFunc("POST /rpc/orders.v1.OrdersService/CreateOrder", func(w http.ResponseWriter, r *http.Request) {
 		var in ports.OrdersCreateInput
 		if err := gwanrt.DecodeJSON(r, &in); err != nil {
@@ -29,7 +29,7 @@ func NewMux(ordersCreateUC ports.OrdersCreateUseCase, ordersGetUC ports.OrdersGe
 		gwanrt.WriteJSON(w, http.StatusOK, out)
 	})
 
-	//line features/orders/get.gwan:2
+	//line features/orders/get.gwan:3
 	mux.HandleFunc("POST /rpc/orders.v1.OrdersService/GetOrder", func(w http.ResponseWriter, r *http.Request) {
 		var in ports.OrdersGetInput
 		if err := gwanrt.DecodeJSON(r, &in); err != nil {

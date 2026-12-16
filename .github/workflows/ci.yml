@@ -24,6 +24,10 @@ jobs:
         run: go build -o /tmp/gwan ./cmd/gwan && go build -o /tmp/gwan-ls ./cmd/gwan-ls
       - name: Test
         run: go test ./...
+      - name: Format check orders example
+        run: go run ./cmd/gwan fmt --check --dir examples/orders
+      - name: Lint orders example
+        run: go run ./cmd/gwan lint --dir examples/orders
       - name: Compile orders example
         run: go run ./cmd/gwan build --dir examples/orders
       - name: Run generated gwan tests for orders example

@@ -14,10 +14,12 @@ import (
 
 	"github.com/BawNer/gwan/pkg/compiler"
 	"github.com/BawNer/gwan/pkg/dev"
+	"github.com/BawNer/gwan/pkg/fmtgwan"
+	"github.com/BawNer/gwan/pkg/lint"
 	"github.com/BawNer/gwan/runtime/gwanrt"
 )
 
-const version = "0.8.0"
+const version = "0.9.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -40,12 +42,20 @@ func main() {
 		err = runTest(args)
 	case "dev":
 		err = runDev(args)
+	case "fmt":
+		err = runFmt(args)
+	case "lint":
+		err = runLint(args)
+	case "doctor":
+		err = runDoctor(args)
 	case "graph":
 		err = runGraph(args)
 	case "migrate":
 		err = runMigrate(args)
 	case "eject":
 		err = runEject(args)
+	case "completion":
+		err = runCompletion(args)
 	case "version", "-v", "--version":
 		fmt.Printf("gwan %s (gwanc Clean Architecture SFC compiler)\n", version)
 		return
@@ -99,6 +109,142 @@ func runDev(args []string) error {
 		ProjectDir: abs,
 		Addr:       *addr,
 	})
+}
+
+func runFmt(args []string) error {
+	fs := flag.NewFlagSet("fmt", flag.ContinueOnError)
+	dir := fs.String("dir", ".", "project root directory")
+	check := fs.Bool("check", false, "exit non-zero if any .gwan file is unformatted")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(*dir)
+	if err != nil {
+		return err
+	}
+	res, err := fmtgwan.FormatDir(abs, *check)
+	if err != nil {
+		return err
+	}
+	if *check {
+		if len(res.Unformatted) > 0 {
+			for _, f := range res.Unformatted {
+				fmt.Fprintf(os.Stderr, "unformatted: %s\n", f)
+			}
+			return fmt.Errorf("%d of %d .gwan file(s) need formatting", len(res.Unformatted), res.Checked)
+		}
+		fmt.Printf("gwan fmt --check: %d file(s) formatted cleanly\n", res.Checked)
+		return nil
+	}
+	fmt.Printf("gwan fmt: checked %d file(s), updated %d\n", res.Checked, res.Changed)
+	return nil
+}
+
+func runLint(args []string) error {
+	fs := flag.NewFlagSet("lint", flag.ContinueOnError)
+	dir := fs.String("dir", ".", "project root directory")
+	strict := fs.Bool("strict", false, "treat warnings as errors")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(*dir)
+	if err != nil {
+		return err
+	}
+	issues, err := lint.LintProject(abs)
+	if err != nil {
+		return err
+	}
+	var errCount, warnCount int
+	for _, iss := range issues {
+		fmt.Println(iss.String())
+		if iss.Severity == "error" {
+			errCount++
+		} else {
+			warnCount++
+		}
+	}
+	if errCount > 0 || (*strict && warnCount > 0) {
+		return fmt.Errorf("lint failed: %d error(s), %d warning(s)", errCount, warnCount)
+	}
+	fmt.Printf("gwan lint: 0 errors, %d warning(s)\n", warnCount)
+	return nil
+}
+
+func runDoctor(args []string) error {
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	dir := fs.String("dir", ".", "project root directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(*dir)
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("gwan doctor (%s)\n", version)
+	hasFail := false
+
+	if out, err := exec.Command("go", "version").CombinedOutput(); err == nil {
+		fmt.Printf("  ✓ Go toolchain: %s\n", strings.TrimSpace(string(out)))
+	} else {
+		fmt.Printf("  ✗ Go toolchain not found: %v\n", err)
+		hasFail = true
+	}
+
+	if p, err := exec.LookPath("gwan-ls"); err == nil {
+		fmt.Printf("  ✓ gwan-ls: %s\n", p)
+	} else {
+		fmt.Println("  ! gwan-ls: not on PATH (install: go install github.com/BawNer/gwan/cmd/gwan-ls@latest)")
+	}
+	if p, err := exec.LookPath("gopls"); err == nil {
+		fmt.Printf("  ✓ gopls: %s\n", p)
+	} else {
+		fmt.Println("  ! gopls: not on PATH (optional for gwan-ls Go hover bridge)")
+	}
+
+	if _, err := os.Stat(filepath.Join(abs, "go.mod")); err == nil {
+		fmt.Println("  ✓ go.mod: present")
+	} else {
+		fmt.Println("  ✗ go.mod: missing in project root")
+		hasFail = true
+	}
+
+	cfg, cfgErr := compiler.LoadConfig(abs)
+	if cfgErr != nil {
+		fmt.Printf("  ✗ gwan.json: %v\n", cfgErr)
+		hasFail = true
+	} else {
+		fmt.Printf("  ✓ gwan.json: module=%s edition=%s plugins=%v\n", cfg.Module, cfg.Edition, cfg.Plugins)
+	}
+
+	if cfgErr == nil {
+		issues, lintErr := lint.LintProject(abs)
+		if lintErr != nil {
+			fmt.Printf("  ✗ project parse: %v\n", lintErr)
+			hasFail = true
+		} else {
+			var errCount, warnCount int
+			for _, iss := range issues {
+				if iss.Severity == "error" {
+					errCount++
+				} else {
+					warnCount++
+				}
+			}
+			if errCount > 0 {
+				fmt.Printf("  ✗ lint: %d error(s), %d warning(s) (run `gwan lint`)\n", errCount, warnCount)
+				hasFail = true
+			} else {
+				fmt.Printf("  ✓ architecture & lint: 0 errors, %d warning(s)\n", warnCount)
+			}
+		}
+	}
+
+	if hasFail {
+		return fmt.Errorf("doctor found blocking issues")
+	}
+	return nil
 }
 
 func runGraph(args []string) error {
@@ -273,226 +419,17 @@ Usage:
   gwan <command> [flags]
 
 Commands:
-  init     Scaffold a new gwan project (gwan init <name> [--dir .])
-  new      Scaffold a new feature (gwan new feature <module/name> [--dir .] [--method POST] [--path /api/v1/...])
-  build    Compile .gwan SFC files into Clean Architecture Go code
-  test     Compile .gwan SFC files (including <test> & mocks) and run go test
-  dev      Start incremental compiler + zero-downtime hot-reload proxy + DevTools UI
-  graph    Display Clean Architecture dependency graph & routes
-  migrate  Manage SQL migrations (create, status)
-  eject    Compile and verify standalone Go sources for ejecting from gwan
-  version  Print gwan version`)
-}
-
-func runInit(args []string) error {
-	fs := flag.NewFlagSet("init", flag.ContinueOnError)
-	dir := fs.String("dir", ".", "parent directory to create project in")
-	name, err := parseFlagsAndArg(fs, args)
-	if err != nil {
-		return err
-	}
-	if name == "" {
-		return fmt.Errorf("usage: gwan init <project-name> [--dir .]")
-	}
-	cleanName := filepath.Base(filepath.Clean(name))
-	targetDir := filepath.Join(*dir, cleanName)
-	absTarget, err := filepath.Abs(targetDir)
-	if err != nil {
-		return err
-	}
-
-	files := map[string]string{
-		"go.mod": fmt.Sprintf("module %s\n\ngo 1.24\n\nrequire github.com/BawNer/gwan v0.0.0\n\n// replace github.com/BawNer/gwan => /path/to/gwan\n", cleanName),
-		"gwan.json": fmt.Sprintf(`{
-  "module": %q,
-  "addr": ":8080",
-  "plugins": ["httpstd", "memstore", "openapi"]
-}
-`, cleanName),
-		"domain/item.gwan": `<entity name="Item">
-  ID        string
-  Title     string
-  CreatedAt time.Time
-</entity>
-
-<errors>
-  ErrItemNotFound = "item not found" @http(404)
-</errors>
-
-<domain>
-  import "sync/atomic"
-
-  var itemSeq atomic.Int64
-
-  func NewItem(title string) *Item {
-    seq := itemSeq.Add(1)
-    return &Item{
-      ID:        fmt.Sprintf("item-%d-%d", time.Now().UnixNano(), seq),
-      Title:     title,
-      CreatedAt: time.Now().UTC(),
-    }
-  }
-</domain>
-`,
-		"features/items/create.gwan": `<route method="POST" path="/api/v1/items" status="201" />
-
-<store port="ItemsRepo" entity="domain.Item" key="ID" />
-
-<contract>
-  input {
-    Title string @validate("required")
-  }
-  output {
-    Item *domain.Item
-  }
-</contract>
-
-<usecase>
-  items := inject[ports.ItemsRepo]()
-
-  @tx
-  @trace("items.create")
-  async func Execute(in Input) (Output, error) {
-    item := domain.NewItem(in.Title)
-    items.Save(ctx, item)?
-    return Output{Item: item}, nil
-  }
-</usecase>
-`,
-		"features/items/list.gwan": `<route method="GET" path="/api/v1/items" status="200" />
-
-<contract>
-  input {}
-  output {
-    Items []*domain.Item
-    Count int
-  }
-</contract>
-
-<usecase>
-  items := inject[ports.ItemsRepo]()
-
-  @trace("items.list")
-  async func Execute(in Input) (Output, error) {
-    all := items.List(ctx)?
-    return Output{
-      Items: all,
-      Count: len(all),
-    }, nil
-  }
-</usecase>
-`,
-	}
-
-	for rel, content := range files {
-		p := filepath.Join(absTarget, filepath.FromSlash(rel))
-		if _, err := os.Stat(p); err == nil {
-			return fmt.Errorf("%s already exists", p)
-		}
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			return err
-		}
-	}
-
-	fmt.Printf("Scaffolded gwan project %q in %s\n", cleanName, absTarget)
-	fmt.Println("Next steps:")
-	fmt.Printf("  cd %s\n  gwan dev\n", targetDir)
-	return nil
-}
-
-func runNew(args []string) error {
-	if len(args) == 0 || args[0] != "feature" {
-		return fmt.Errorf("usage: gwan new feature <module/name> [--dir .] [--method POST] [--path /api/v1/...]")
-	}
-	fs := flag.NewFlagSet("new feature", flag.ContinueOnError)
-	dir := fs.String("dir", ".", "project root directory")
-	method := fs.String("method", "POST", "HTTP method")
-	routePath := fs.String("path", "", "HTTP route path (defaults to /api/v1/<module>/<name>)")
-	target, err := parseFlagsAndArg(fs, args[1:])
-	if err != nil {
-		return err
-	}
-	if target == "" {
-		return fmt.Errorf("usage: gwan new feature <module/name> [--dir .] [--method POST] [--path /api/v1/...]")
-	}
-
-	cleanTarget := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(target)), ".gwan")
-	if strings.HasPrefix(cleanTarget, "/") || strings.HasPrefix(cleanTarget, "..") {
-		return fmt.Errorf("invalid feature path %q", target)
-	}
-	absDir, err := filepath.Abs(*dir)
-	if err != nil {
-		return err
-	}
-	outPath := filepath.Join(absDir, "features", filepath.FromSlash(cleanTarget+".gwan"))
-	if _, err := os.Stat(outPath); err == nil {
-		return fmt.Errorf("feature file %s already exists", outPath)
-	}
-
-	m := strings.ToUpper(strings.TrimSpace(*method))
-	p := strings.TrimSpace(*routePath)
-	if p == "" {
-		p = "/api/v1/" + cleanTarget
-	}
-	status := 200
-	if m == "POST" {
-		status = 201
-	}
-
-	content := fmt.Sprintf(`<route method=%q path=%q status="%d" />
-
-<contract>
-  input {
-    Name string @validate("required")
-  }
-  output {
-    OK bool
-  }
-</contract>
-
-<usecase>
-  @trace("%s")
-  async func Execute(in Input) (Output, error) {
-    _ = in
-    return Output{OK: true}, nil
-  }
-</usecase>
-`, m, p, status, strings.ReplaceAll(cleanTarget, "/", "."))
-
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(outPath, []byte(content), 0o644); err != nil {
-		return err
-	}
-	fmt.Printf("Created feature %s\n", outPath)
-	return nil
-}
-
-// parseFlagsAndArg allows flags either before or after a single positional argument.
-func parseFlagsAndArg(fs *flag.FlagSet, args []string) (string, error) {
-	var flagArgs []string
-	var posArgs []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if strings.HasPrefix(a, "-") {
-			flagArgs = append(flagArgs, a)
-			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				flagArgs = append(flagArgs, args[i+1])
-				i++
-			}
-		} else {
-			posArgs = append(posArgs, a)
-		}
-	}
-	if err := fs.Parse(flagArgs); err != nil {
-		return "", err
-	}
-	if len(posArgs) > 0 {
-		return posArgs[0], nil
-	}
-	return "", nil
+  init        Scaffold a new gwan project (gwan init <name> [--yes])
+  new         Scaffold feature, domain, worker, or sql (gwan new <kind> <name>)
+  build       Compile .gwan SFC files into Clean Architecture Go code
+  test        Compile .gwan SFC files (including <test> & mocks) and run go test
+  dev         Start incremental compiler + zero-downtime hot-reload proxy + DevTools UI
+  fmt         Format .gwan SFC files (use --check in CI)
+  lint        Check Clean Architecture rules, duplicate routes, and style
+  doctor      Inspect Go toolchain, LSP, config, and project health
+  graph       Display Clean Architecture dependency graph & routes
+  migrate     Manage SQL migrations (create, status)
+  eject       Compile and verify standalone Go sources for ejecting from gwan
+  completion  Generate shell completion scripts (zsh, bash, fish)
+  version     Print gwan version`)
 }

@@ -15,7 +15,7 @@
 
 <errors>
   ErrEmptyItems    = "order must contain at least one item" @http(400)
-  ErrOrderNotFound = "order not found"                       @http(404)
+  ErrOrderNotFound = "order not found"                      @http(404)
 </errors>
 
 <domain>

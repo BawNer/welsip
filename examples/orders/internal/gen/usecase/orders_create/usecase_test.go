@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-//line features/orders/create.gwan:59
+//line features/orders/create.gwan:60
 func TestCreateOrderPublishesEventAndSaves(t *testing.T) {
 	var saved *domain.Order
 	repo := &mocks.MockOrdersRepo{

@@ -33,7 +33,7 @@ func (uc *UseCase) Execute(ctx context.Context, in Input) (Output, error) {
 	return out, nil
 }
 
-//line features/orders/on_created.gwan:13
+//line features/orders/on_created.gwan:14
 
 // gwan:decorator @trace
 func (uc *UseCase) execute(ctx context.Context, in Input) (Output, error) {

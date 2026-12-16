@@ -68,7 +68,7 @@ func (s *Server) handle(req RequestMessage) bool {
 			},
 			"serverInfo": map[string]any{
 				"name":    "gwan-ls",
-				"version": "0.7.0",
+				"version": "0.9.0",
 			},
 		})
 	case "initialized":

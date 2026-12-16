@@ -1,4 +1,5 @@
 <route method="GET" path="/api/v1/orders/{id}" status="200" />
+
 <rpc service="OrdersService" method="GetOrder" />
 
 <contract>

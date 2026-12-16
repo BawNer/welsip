@@ -1,0 +1,180 @@
+package lint
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode"
+
+	"github.com/BawNer/gwan/pkg/compiler"
+)
+
+// Issue represents a lint diagnostic found in a gwan project.
+type Issue struct {
+	File     string
+	Line     int
+	Severity string // "error" or "warning"
+	Rule     string
+	Message  string
+}
+
+func (i Issue) String() string {
+	return fmt.Sprintf("%s:%d: [%s/%s] %s", i.File, i.Line, i.Severity, i.Rule, i.Message)
+}
+
+// LintProject analyzes a gwan project for architectural, routing, and style issues.
+func LintProject(projectDir string) ([]Issue, error) {
+	proj, _, domainImps, ucImps, err := compiler.LoadProject(projectDir)
+	if err != nil {
+		return nil, err
+	}
+
+	var issues []Issue
+
+	// 1. Clean Architecture boundary check
+	if archErr := compiler.CheckArchitecture(proj, domainImps, ucImps); archErr != nil {
+		issues = append(issues, Issue{
+			File:     "gwan.json",
+			Line:     1,
+			Severity: "error",
+			Rule:     "clean-arch",
+			Message:  archErr.Error(),
+		})
+	}
+
+	// 2. Route uniqueness & path conventions
+	seenRoutes := map[string]string{}
+	seenRPCs := map[string]string{}
+
+	for _, feat := range proj.Features {
+		if feat.Route != nil {
+			key := feat.Route.Method + " " + feat.Route.Path
+			if prev, exists := seenRoutes[key]; exists {
+				issues = append(issues, Issue{
+					File:     feat.RelPath,
+					Line:     feat.Route.Line,
+					Severity: "error",
+					Rule:     "duplicate-route",
+					Message:  fmt.Sprintf("duplicate route %s (already defined in %s)", key, prev),
+				})
+			} else {
+				seenRoutes[key] = feat.RelPath
+			}
+
+			if len(feat.Route.Path) > 1 && strings.HasSuffix(feat.Route.Path, "/") {
+				issues = append(issues, Issue{
+					File:     feat.RelPath,
+					Line:     feat.Route.Line,
+					Severity: "warning",
+					Rule:     "route-path",
+					Message:  fmt.Sprintf("route path %q should not have a trailing slash", feat.Route.Path),
+				})
+			}
+			if hasUppercaseOutsideBraces(feat.Route.Path) {
+				issues = append(issues, Issue{
+					File:     feat.RelPath,
+					Line:     feat.Route.Line,
+					Severity: "warning",
+					Rule:     "route-path",
+					Message:  fmt.Sprintf("route path %q should use lowercase outside {params}", feat.Route.Path),
+				})
+			}
+		}
+
+		if feat.RPC != nil {
+			rpcKey := feat.RPC.Service + "." + feat.RPC.Method
+			if prev, exists := seenRPCs[rpcKey]; exists {
+				issues = append(issues, Issue{
+					File:     feat.RelPath,
+					Line:     feat.RPC.Line,
+					Severity: "error",
+					Rule:     "duplicate-rpc",
+					Message:  fmt.Sprintf("duplicate RPC %s (already defined in %s)", rpcKey, prev),
+				})
+			} else {
+				seenRPCs[rpcKey] = feat.RelPath
+			}
+		}
+
+		// 3. @from("path.*") validation check
+		if feat.Contract != nil {
+			for _, fld := range feat.Contract.Input {
+				if strings.HasPrefix(fld.From, "path.") && !hasRule(fld.Validate, "required") {
+					issues = append(issues, Issue{
+						File:     feat.RelPath,
+						Line:     fld.Line,
+						Severity: "warning",
+						Rule:     "path-param-validate",
+						Message:  fmt.Sprintf("path parameter %s should include @validate(\"required\")", fld.Name),
+					})
+				}
+			}
+		}
+
+		// 4. Unused inject[...] and missing <test>
+		if feat.UseCase != nil {
+			bodyWithoutInjects := stripInjectLines(feat.UseCase.Raw)
+			for _, dep := range feat.Injects {
+				re := regexp.MustCompile(`\b` + regexp.QuoteMeta(dep.VarName) + `\b`)
+				if !re.MatchString(bodyWithoutInjects) {
+					issues = append(issues, Issue{
+						File:     feat.RelPath,
+						Line:     dep.Line,
+						Severity: "warning",
+						Rule:     "unused-inject",
+						Message:  fmt.Sprintf("injected dependency %q (%s) is never used in <usecase>", dep.VarName, dep.Type),
+					})
+				}
+			}
+			if feat.TestBlock == nil {
+				issues = append(issues, Issue{
+					File:     feat.RelPath,
+					Line:     feat.UseCase.StartLine,
+					Severity: "warning",
+					Rule:     "missing-test",
+					Message:  fmt.Sprintf("feature %s has no <test> block", feat.Name),
+				})
+			}
+		}
+	}
+
+	return issues, nil
+}
+
+func stripInjectLines(src string) string {
+	var out []string
+	for _, l := range strings.Split(src, "\n") {
+		if strings.Contains(l, "inject[") {
+			continue
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
+}
+
+func hasRule(rules []string, target string) bool {
+	for _, r := range rules {
+		if r == target {
+			return true
+		}
+	}
+	return false
+}
+
+func hasUppercaseOutsideBraces(path string) bool {
+	inBrace := false
+	for _, r := range path {
+		if r == '{' {
+			inBrace = true
+			continue
+		}
+		if r == '}' {
+			inBrace = false
+			continue
+		}
+		if !inBrace && unicode.IsUpper(r) {
+			return true
+		}
+	}
+	return false
+}
