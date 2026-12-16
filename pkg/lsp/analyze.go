@@ -119,6 +119,12 @@ func AnalyzeDocument(uri, content string) []Diagnostic {
 		})
 	}
 
+	if len(diags) == 0 {
+		if vdoc, err := ProjectToGo(uri, content); err == nil && len(vdoc.Diagnostics) > 0 {
+			diags = append(diags, vdoc.Diagnostics...)
+		}
+	}
+
 	return diags
 }
 

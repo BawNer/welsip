@@ -13,16 +13,19 @@ type Server struct {
 	out      io.Writer
 	outMu    sync.Mutex
 	docs     map[string]string
+	virtuals map[string]*VirtualDoc
 	docsMu   sync.RWMutex
+	gopls    *GoplsClient
 	shutdown bool
 }
 
 // NewServer constructs an LSP Server reading from in and writing to out.
 func NewServer(in io.Reader, out io.Writer) *Server {
 	return &Server{
-		in:   bufio.NewReader(in),
-		out:  out,
-		docs: make(map[string]string),
+		in:       bufio.NewReader(in),
+		out:      out,
+		docs:     make(map[string]string),
+		virtuals: make(map[string]*VirtualDoc),
 	}
 }
 
@@ -50,6 +53,11 @@ func (s *Server) Serve() error {
 func (s *Server) handle(req RequestMessage) bool {
 	switch req.Method {
 	case "initialize":
+		var initParams struct {
+			RootURI string `json:"rootUri"`
+		}
+		_ = json.Unmarshal(req.Params, &initParams)
+		s.gopls = NewGoplsClient(initParams.RootURI)
 		s.reply(req.ID, map[string]any{
 			"capabilities": map[string]any{
 				"textDocumentSync": 1, // Full sync
@@ -60,7 +68,7 @@ func (s *Server) handle(req RequestMessage) bool {
 			},
 			"serverInfo": map[string]any{
 				"name":    "gwan-ls",
-				"version": "0.4.0",
+				"version": "0.7.0",
 			},
 		})
 	case "initialized":
@@ -69,6 +77,9 @@ func (s *Server) handle(req RequestMessage) bool {
 		s.shutdown = true
 		s.reply(req.ID, nil)
 	case "exit":
+		if s.gopls != nil {
+			s.gopls.Close()
+		}
 		return true
 	case "textDocument/didOpen":
 		var p struct {
@@ -136,8 +147,13 @@ func (s *Server) handle(req RequestMessage) bool {
 		if json.Unmarshal(req.Params, &p) == nil {
 			s.docsMu.RLock()
 			text := s.docs[p.TextDocument.URI]
+			vdoc := s.virtuals[p.TextDocument.URI]
 			s.docsMu.RUnlock()
-			s.reply(req.ID, HoverAt(text, p.Position.Line, p.Position.Character))
+			hover := HoverAt(text, p.Position.Line, p.Position.Character)
+			if hover == nil && s.gopls != nil {
+				hover = s.gopls.Hover(p.TextDocument.URI, p.Position.Line, p.Position.Character, vdoc)
+			}
+			s.reply(req.ID, hover)
 		}
 	default:
 		if len(req.ID) > 0 {
@@ -148,9 +164,16 @@ func (s *Server) handle(req RequestMessage) bool {
 }
 
 func (s *Server) setAndPublish(uri, text string) {
+	vdoc, _ := ProjectToGo(uri, text)
 	s.docsMu.Lock()
 	s.docs[uri] = text
+	if vdoc != nil {
+		s.virtuals[uri] = vdoc
+	}
 	s.docsMu.Unlock()
+	if s.gopls != nil && vdoc != nil {
+		s.gopls.SyncVirtual(uri, vdoc)
+	}
 	s.publishDiagnostics(uri, text)
 }
 

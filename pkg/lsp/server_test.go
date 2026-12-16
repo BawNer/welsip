@@ -70,7 +70,7 @@ func TestLSPDiagnosticsCompletionAndLifecycle(t *testing.T) {
 	}
 
 	// 3. didChange with valid .gwan clears diagnostics
-	goodDoc := "<route method=\"GET\" path=\"/ping\" />\n<usecase>\n  @\n</usecase>\n"
+	goodDoc := "<route method=\"GET\" path=\"/ping\" />\n<contract>\n  input {}\n  output {}\n</contract>\n<usecase>\n  async func Execute(in Input) (Output, error) {\n    return Output{}, nil\n  }\n</usecase>\n"
 	send(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "textDocument/didChange",
@@ -85,6 +85,16 @@ func TestLSPDiagnosticsCompletionAndLifecycle(t *testing.T) {
 	}
 
 	// 4. Completion on '@' line
+	partialDoc := "<route method=\"GET\" path=\"/ping\" />\n<usecase>\n  @\n</usecase>\n"
+	send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "textDocument/didChange",
+		"params": map[string]any{
+			"textDocument":   map[string]any{"uri": "file:///tmp/order.gwan"},
+			"contentChanges": []map[string]any{{"text": partialDoc}},
+		},
+	})
+	_ = recv() // diagnostics for partial '@'
 	send(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      2,
