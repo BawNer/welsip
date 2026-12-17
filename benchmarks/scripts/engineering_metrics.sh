@@ -8,7 +8,7 @@ cd "$BENCH_DIR"
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
-TARGETS=(nethttp welsip chi gin kratos)
+TARGETS=(nethttp welsip_v1_0 welsip chi gin kratos)
 
 printf "| Target | External Modules | Total Packages | Cold Build (s) | Binary Size (MB) | Stripped Size (MB) |\n"
 printf "| --- | ---: | ---: | ---: | ---: | ---: |\n"
@@ -16,7 +16,8 @@ printf "| --- | ---: | ---: | ---: | ---: | ---: |\n"
 for t in "${TARGETS[@]}"; do
   ext_mods="$({ go list -f '{{if .Module}}{{.Module.Path}}{{end}}' -deps "./bins/$t" \
     | grep -v '^$' \
-    | grep -v '^github.com/BawNer/welsip' || true; } \
+    | grep -v '^github.com/BawNer/welsip' \
+    | grep -v '^github.com/BawNer/gwan' || true; } \
     | sort -u \
     | wc -l \
     | tr -d ' ')"

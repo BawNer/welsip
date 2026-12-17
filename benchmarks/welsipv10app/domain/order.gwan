@@ -1,0 +1,15 @@
+<entity name="OrderItem">
+  SKU   string
+  Qty   int
+  Price int64
+</entity>
+
+<entity name="Order">
+  ID     string
+  UserID string
+  Email  string
+  Coupon string
+  Status string
+  Items  []OrderItem
+  Total  int64
+</entity>

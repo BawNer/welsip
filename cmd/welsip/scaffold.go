@@ -62,7 +62,7 @@ func runInit(args []string) error {
 	}
 
 	files := map[string]string{
-		"go.mod": fmt.Sprintf("module %s\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v0.0.0\n\n// replace github.com/BawNer/welsip => /path/to/welsip\n", cleanName),
+		"go.mod": fmt.Sprintf("module %s\n\ngo 1.24\n\nrequire github.com/BawNer/welsip v%s\n\n// replace github.com/BawNer/welsip => /path/to/welsip\n", cleanName, version),
 		"welsip.json": fmt.Sprintf(`{
   "module": %q,
   "addr": ":8080",

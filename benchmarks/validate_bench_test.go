@@ -6,6 +6,7 @@ import (
 	"github.com/BawNer/welsip/benchmarks/frameworks/chiapp"
 	"github.com/BawNer/welsip/benchmarks/frameworks/types"
 	"github.com/BawNer/welsip/benchmarks/welsipapp"
+	"github.com/BawNer/welsip/benchmarks/welsipv10app"
 )
 
 var (
@@ -44,6 +45,24 @@ var (
 		Status: "x",
 		Items:  nil,
 	}
+
+	validWelsipV10Input = welsipv10app.CreateInput{
+		UserID: "usr-42",
+		Email:  "buyer@example.com",
+		Coupon: "SAVE10",
+		Status: "pending",
+		Items: []welsipv10app.OrderItem{
+			{SKU: "BOOK-1", Qty: 2, Price: 1500},
+			{SKU: "PEN-2", Qty: 3, Price: 200},
+		},
+	}
+	invalidWelsipV10Input = welsipv10app.CreateInput{
+		UserID: "",
+		Email:  "bad",
+		Coupon: "SAVE10",
+		Status: "x",
+		Items:  nil,
+	}
 )
 
 var benchErrSink error
@@ -55,7 +74,13 @@ func BenchmarkValidate_Valid(b *testing.B) {
 			benchErrSink = types.ValidateHandwritten(validTypesInput)
 		}
 	})
-	b.Run("welsip_generated", func(b *testing.B) {
+	b.Run("welsip_v1_0", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			benchErrSink = welsipv10app.ValidateCreate(validWelsipV10Input)
+		}
+	})
+	b.Run("welsip_v1_11_1", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			benchErrSink = welsipapp.ValidateCreate(validWelsipInput)
@@ -76,7 +101,13 @@ func BenchmarkValidate_Invalid(b *testing.B) {
 			benchErrSink = types.ValidateHandwritten(invalidTypesInput)
 		}
 	})
-	b.Run("welsip_generated", func(b *testing.B) {
+	b.Run("welsip_v1_0", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			benchErrSink = welsipv10app.ValidateCreate(invalidWelsipV10Input)
+		}
+	})
+	b.Run("welsip_v1_11_1", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			benchErrSink = welsipapp.ValidateCreate(invalidWelsipInput)

@@ -3,6 +3,7 @@ module github.com/BawNer/welsip/benchmarks
 go 1.26.0
 
 require (
+	github.com/BawNer/gwan v1.0.0
 	github.com/BawNer/welsip v0.0.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-chi/chi/v5 v5.5.0
