@@ -13,6 +13,7 @@ import (
 	"github.com/BawNer/welsip/benchmarks/frameworks/nethttp"
 	"github.com/BawNer/welsip/benchmarks/frameworks/types"
 	"github.com/BawNer/welsip/benchmarks/welsipapp"
+	"github.com/BawNer/welsip/benchmarks/welsipv10app"
 )
 
 type frameworkEntry struct {
@@ -23,10 +24,19 @@ type frameworkEntry struct {
 func allFrameworks() []frameworkEntry {
 	return []frameworkEntry{
 		{name: "nethttp", handler: nethttp.NewHandler()},
-		{name: "welsip", handler: welsipapp.NewHandler()},
+		{name: "welsip_v1_0", handler: welsipv10app.NewHandler()},
+		{name: "welsip_v1_11_1", handler: welsipapp.NewHandler()},
 		{name: "chi", handler: chiapp.NewHandler()},
 		{name: "gin", handler: ginapp.NewHandler()},
 		{name: "kratos", handler: kratosapp.NewHandler()},
+	}
+}
+
+func authFrameworks() []frameworkEntry {
+	return []frameworkEntry{
+		{name: "nethttp", handler: nethttp.NewHandler()},
+		{name: "welsip_v1_0", handler: welsipv10app.NewHandler()},
+		{name: "welsip_v1_11_1", handler: welsipapp.NewHandler()},
 	}
 }
 
@@ -78,11 +88,8 @@ func TestHandlerParity(t *testing.T) {
 		})
 	}
 
-	// Auth route parity between nethttp and welsip
-	for _, fw := range []frameworkEntry{
-		{name: "nethttp", handler: nethttp.NewHandler()},
-		{name: "welsip", handler: welsipapp.NewHandler()},
-	} {
+	// Auth route parity between nethttp, welsip_v1_0, and welsip_v1_11_1
+	for _, fw := range authFrameworks() {
 		t.Run(fw.name+"_auth", func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/orders/ord-42", nil)
 			rec := httptest.NewRecorder()

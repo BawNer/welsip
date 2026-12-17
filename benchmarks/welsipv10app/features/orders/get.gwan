@@ -1,0 +1,29 @@
+<route method="GET" path="/api/v1/orders/{id}" status="200" />
+
+<contract>
+  input {
+    ID string @from("path.id") @validate("required")
+  }
+
+  output {
+    Order *domain.Order
+  }
+</contract>
+
+<usecase>
+  async func Execute(in Input) (Output, error) {
+    return Output{
+      Order: &domain.Order{
+        ID:     in.ID,
+        UserID: "usr-42",
+        Email:  "buyer@example.com",
+        Coupon: "SAVE10",
+        Status: "pending",
+        Items: []domain.OrderItem{
+          {SKU: "BOOK-1", Qty: 2, Price: 1500},
+        },
+        Total: 3000,
+      },
+    }, nil
+  }
+</usecase>

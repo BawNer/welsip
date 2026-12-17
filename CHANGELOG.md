@@ -2,6 +2,11 @@
 
 All notable changes to **welsip** follow Semantic Versioning starting at `v1.0.0`.
 
+## v1.11.1 — 2026-12-17
+- **`welsip init` `go.mod` Version Fix**: Generated `go.mod` now pins the active `require github.com/BawNer/welsip v<version>` (matching the CLI release version) instead of `v0.0.0`.
+- **Release Workflow Race-Condition Fix**: `.github/workflows/release.yml` ensures the GitHub release exists (`gh release view || gh release create`) before running `gh release upload`.
+- **Benchmarks Suite Update**: Updated `benchmarks/` (`v1_11_1`, explicit `"edition": "2026"` for synthetic Go+ sugar compiler benchmarks, refreshed `benchmarks/README.md` with HTTP, validation, compiler, engineering footprint, and v1.10+ caching numbers).
+
 ## v1.11.0 — 2026-12-17
 - **Transaction Safety, Nested `@tx` & SQLite Fixes (`sqlstore` + `welsiprt`)**:
   - Fixed typed-nil `DBTX((*sql.DB)(nil)) != nil` panic in `ConnFromCtx` and generated `sqlstore` adapters; eliminated double `ConnFromCtx` calls and guaranteed `"errors"` import.
